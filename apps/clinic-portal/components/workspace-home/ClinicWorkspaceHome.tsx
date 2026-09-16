@@ -104,7 +104,7 @@ export function ClinicWorkspaceHome({ clinicId, locationId }: { clinicId: string
 
 function WorkspaceFeedback({ title, busy = false, alert = false, action, onAction }: { title: string; busy?: boolean; alert?: boolean; action?: string; onAction?: () => void }) {
   return <section className="vh-workspace-feedback" role={alert ? 'alert' : 'status'} aria-live={busy ? 'polite' : undefined} aria-busy={busy || undefined}>
-    <h2>{title}</h2>
+    <h1>{title}</h1>
     {action && <button className="vh-workspace-button" type="button" onClick={onAction}>{action}</button>}
   </section>;
 }
@@ -112,8 +112,10 @@ function WorkspaceFeedback({ title, busy = false, alert = false, action, onActio
 function WorkspaceContent({ snapshot, clinicId, locationId, stale, refreshing, loadedAt, onRefresh }: { snapshot: WorkspaceSnapshot; clinicId: string; locationId: string; stale: boolean; refreshing: boolean; loadedAt: number | null; onRefresh: (restoreFocus?: boolean) => void }) {
   const basePath = `/clinics/${clinicId}/locations/${locationId}`;
   const visible = snapshot.sections.filter((section) => section.availability !== 'NOT_AUTHORIZED');
+  const summaries = visible.filter((section) => section.availability !== 'NOT_CONFIGURED');
+  const unconfigured = visible.filter((section) => section.availability === 'NOT_CONFIGURED');
   const operational = visible.filter((section) => section.availability === 'AVAILABLE');
-  const operationalEmpty = operational.length > 0 && operational.every((section) => section.kind === 'QUEUE'
+  const operationalEmpty = !stale && operational.length > 0 && operational.length === summaries.length && operational.every((section) => section.kind === 'QUEUE'
     ? section.facts.waitingCount === 0 && section.facts.requiresActionCount === 0
     : section.facts.requiresActionCount === 0);
   const veterinarianOnly = visible.length === 1 && visible[0].kind === 'VETERINARIAN' && visible[0].availability === 'NOT_CONFIGURED';
@@ -121,24 +123,26 @@ function WorkspaceContent({ snapshot, clinicId, locationId, stale, refreshing, l
 
   return <main className="vh-workspace" aria-labelledby="workspace-heading">
     <header className="vh-workspace-header">
-      <div><p className="vh-workspace-eyebrow">Операционная сводка локации</p><h2 id="workspace-heading" tabIndex={-1}>Рабочее пространство</h2><p>Последнее обновление: <time>{lastUpdated}</time></p></div>
+      <div><p className="vh-workspace-eyebrow">Операционная сводка локации</p><h1 id="workspace-heading" tabIndex={-1}>Рабочее пространство</h1><p>Последнее обновление: <time>{lastUpdated}</time></p></div>
       <button className="vh-workspace-button" type="button" onClick={() => onRefresh()} aria-busy={refreshing || undefined} disabled={refreshing}>Обновить данные</button>
     </header>
     <p className="sr-only" role="status" aria-live="polite">{refreshing ? 'Обновляем рабочее пространство.' : ''}</p>
     {stale && <div className="vh-workspace-banner" role="status"><strong>Данные могут быть устаревшими.</strong><span> Последнее успешное обновление: {lastUpdated}.</span><button type="button" onClick={() => onRefresh(true)} disabled={refreshing}>Повторить обновление</button></div>}
-    {operationalEmpty && <p className="vh-workspace-empty" role="status">Сейчас нет срочных операционных задач.</p>}
+    {operationalEmpty && <p className="vh-workspace-empty" role="status">Нет срочных задач {operational.length === 2 ? 'в очереди и приёмах' : operational[0].kind === 'QUEUE' ? 'в очереди' : 'в приёмах'}.</p>}
     {veterinarianOnly && <p className="vh-workspace-empty" role="status">Персональная сводка врача пока не подключена.</p>}
     {visible.length === 0 && <p className="vh-workspace-empty" role="status">Нет доступных сводок для этой учётной записи.</p>}
-    <div className="vh-workspace-grid">{visible.map((section) => <WorkspaceCard key={section.kind} section={section} basePath={basePath} />)}</div>
+    <div className="vh-workspace-grid">
+      {[...summaries, ...unconfigured].map((section) => <WorkspaceCard key={section.kind} section={section} basePath={basePath} />)}
+    </div>
   </main>;
 }
 
 const sectionNames: Record<WorkspaceSection['kind'], string> = { QUEUE: 'Очередь', SCHEDULE: 'Расписание', APPOINTMENTS: 'Приёмы', VETERINARIAN: 'Работа врача', QUALITY: 'Качество' };
 function WorkspaceCard({ section, basePath }: { section: WorkspaceSection; basePath: string }) {
-  if (section.availability === 'NOT_CONFIGURED') return <article className="vh-workspace-card vh-workspace-card--info"><h3>{sectionNames[section.kind]}</h3><p>Сводка раздела пока не настроена.</p></article>;
-  if (section.availability === 'TEMPORARILY_UNAVAILABLE') return <article className="vh-workspace-card vh-workspace-card--error"><h3>{sectionNames[section.kind]}</h3><p>Данные раздела временно недоступны.</p></article>;
+  if (section.availability === 'NOT_CONFIGURED') return <article className="vh-workspace-card vh-workspace-card--info"><h2>{sectionNames[section.kind]}</h2><p>Сводка раздела пока не настроена.</p></article>;
+  if (section.availability === 'TEMPORARILY_UNAVAILABLE') return <article className="vh-workspace-card vh-workspace-card--error"><h2>{sectionNames[section.kind]}</h2><p>Данные раздела временно недоступны.</p></article>;
   if (section.availability !== 'AVAILABLE') return null;
-  return <article className="vh-workspace-card vh-workspace-card--task"><h3>{sectionNames[section.kind]}</h3>
+  return <article className="vh-workspace-card vh-workspace-card--task"><h2>{sectionNames[section.kind]}</h2>
     {section.kind === 'QUEUE' ? <QueueFacts section={section} /> : <AppointmentFacts section={section} />}
     <Link className="vh-workspace-action" href={workspaceActionHref(basePath, section.action)}>{section.kind === 'QUEUE' ? 'Открыть очередь' : 'Открыть приёмы'}</Link>
   </article>;

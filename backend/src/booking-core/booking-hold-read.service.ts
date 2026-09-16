@@ -38,6 +38,9 @@ const STATUS: Record<string, { title: string; description: string; next: HoldVie
   MIS_RESERVATION_PENDING: { title: 'Проверяем время в расписании клиники', description: 'Сверяем выбранное время с расписанием клиники.', next: 'WAIT' },
   MIS_RECONCILIATION_PENDING: { title: 'Проверяем время в расписании клиники', description: 'Уточняем итоговый статус заявки.', next: 'WAIT' },
   MIS_HELD: { title: 'Клиника подтверждает заявку', description: 'Время удерживается, ожидаем окончательное подтверждение.', next: 'WAIT' },
+  NO_SHOW: { title: 'Клиника отметила неявку', description: 'Если вы были на приёме, свяжитесь с клиникой.', next: 'VIEW_APPOINTMENT' },
+  COMPLETED: { title: 'Приём завершён', description: 'Клиника отметила приём завершённым.', next: 'VIEW_APPOINTMENT' },
+  CANCELLED: { title: 'Запись отменена', description: 'Вы можете выбрать другое время.', next: 'CHOOSE_ANOTHER_SLOT' },
   CONFIRMED: { title: 'Запись подтверждена', description: 'Клиника подтвердила выбранное время.', next: 'VIEW_APPOINTMENT' },
   MIS_BOOKING_FAILED: { title: 'Клиника не смогла подтвердить это время', description: 'Выберите другое доступное время.', next: 'CHOOSE_ANOTHER_SLOT' },
   SLA_BREACHED: { title: 'Клиника не ответила вовремя', description: 'Выберите другое доступное время.', next: 'CHOOSE_ANOTHER_SLOT' },
@@ -59,6 +62,7 @@ export class BookingHoldReadService {
       const result = await client.query<{
         hold_id: string; owner_id: string; slot_id: string; state: string; expires_at: Date;
         confirmation_sla_expires_at: Date | null;
+        appointment_status: string | null;
         manually_confirmed: boolean;
         clinic_declined: boolean;
         hold_version: number; updated_at: Date; server_now: Date; clinic_location_id: string;
@@ -68,7 +72,7 @@ export class BookingHoldReadService {
         doctor_name: string | null;
       }>(`
         SELECT h.id::text AS hold_id, h.owner_id::text, h.slot_id::text, h.state, h.expires_at,
-               h.confirmation_sla_expires_at,
+               h.confirmation_sla_expires_at, appointment.status AS appointment_status,
                EXISTS (
                  SELECT 1
                  FROM booking_schema.appointment_events event
@@ -93,6 +97,7 @@ export class BookingHoldReadService {
         JOIN clinic_schema.clinics clinic ON clinic.id = location.clinic_id
         JOIN pet_schema.pets pet ON pet.id = h.pet_id
         JOIN clinic_schema.clinic_services service ON service.id = s.service_id
+        LEFT JOIN booking_schema.appointments appointment ON appointment.hold_id=h.id
         LEFT JOIN catalog_schema.doctors doctor ON doctor.id = s.doctor_id
         WHERE h.id = $1::uuid
         FOR SHARE OF h, s
@@ -106,13 +111,17 @@ export class BookingHoldReadService {
         await this.clinicAccess.assertBookingHoldReadAccess(client, actor, hold.clinic_id, hold.clinic_location_id);
       }
 
-      const status = STATUS[hold.state] ?? { title: 'Проверяем статус заявки', description: 'Получаем актуальный статус от клиники.', next: 'WAIT' as const };
+      const outcome = !mvpScope.pilot ? undefined
+        : hold.appointment_status === 'NO_SHOW' || hold.appointment_status === 'COMPLETED'
+          ? hold.appointment_status
+          : ['CANCELLED','CLINIC_CANCELLED'].includes(hold.appointment_status ?? '') ? 'CANCELLED' : undefined;
+      const status = STATUS[outcome ?? hold.state] ?? { title: 'Проверяем статус заявки', description: 'Получаем актуальный статус от клиники.', next: 'WAIT' as const };
       const confirmationMode = mvpScope.pilot
         ? 'MANUAL'
         : hold.integration_mode === 'LEVEL_C'
           ? (hold.confirmation_sla_expires_at || hold.manually_confirmed ? 'MANUAL' : 'AUTOMATIC')
           : 'MIS';
-      const publicStatus = projectMvpBookingStatus(hold.state as never, hold.clinic_declined);
+      const publicStatus = outcome ?? projectMvpBookingStatus(hold.state as never, hold.clinic_declined);
       if (mvpScope.pilot && !publicStatus) throw DomainErrors.bookingUnavailable();
       return {
         holdId: hold.hold_id,

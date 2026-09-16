@@ -20,6 +20,25 @@ jest.setTimeout(15_000);
 describe('BookingReviewScreen',()=>{
   beforeAll(()=>{Object.defineProperty(globalThis,'crypto',{configurable:true,value:{randomUUID:()=> '88888888-8888-4888-8888-888888888888'}});});
   beforeEach(()=>{mockCreate.mockReset();mockRead.mockReset().mockResolvedValue(pending);props.onBack.mockReset();props.onConflict.mockReset();props.onHome.mockReset();});
+  it('polls while active and stops when the clinic rejects the request',async()=>{
+    jest.useFakeTimers();
+    const app=require('react-native').AppState;
+    const previous=app.currentState;
+    app.currentState='active';
+    try{
+      mockCreate.mockResolvedValue(result);
+      mockRead.mockResolvedValueOnce(pending).mockResolvedValueOnce({...pending,status:'REJECTED',statusCode:'REJECTED',statusTitle:'Клиника отклонила заявку'});
+      const view=await render(<BookingReviewScreen {...props}/>);
+      await act(async()=>{fireEvent.press(view.getByText('Отправить заявку'));});
+      expect(mockRead).toHaveBeenCalledTimes(1);
+      await act(async()=>{await jest.advanceTimersByTimeAsync(15000);});
+      expect(view.getAllByText('Клиника отклонила заявку').length).toBeGreaterThan(0);
+      await fireEvent.press(view.getByText('Выбрать другое время'));
+      expect(props.onConflict).toHaveBeenCalledTimes(1);
+      await act(async()=>{await jest.advanceTimersByTimeAsync(30000);});
+      expect(mockRead).toHaveBeenCalledTimes(2);
+    }finally{app.currentState=previous;jest.useRealTimers();}
+  });
   it('shows review, single-flights submit and preserves useful pending context without a raw enum',async()=>{let resolve!:(value:unknown)=>void;mockCreate.mockReturnValue(new Promise(value=>{resolve=value;}));const view=await render(<BookingReviewScreen {...props}/>);expect(view.getByText('Питомец: Барсик')).toBeTruthy();fireEvent.press(view.getByText('Отправить заявку'));await waitFor(()=>expect(view.getByText('Отправляем…')).toBeTruthy());fireEvent.press(view.getByText('Отправляем…'));expect(mockCreate).toHaveBeenCalledTimes(1);await act(async()=>{resolve(result);});await waitFor(()=>expect(view.getAllByText('Клиника подтверждает заявку').length).toBeGreaterThan(0));expect(view.getByText('Это ещё не подтверждённая запись.')).toBeTruthy();expect(view.getByText('Ехать пока не нужно.')).toBeTruthy();expect(view.getByText(/Клиника: Добрый доктор/)).toBeTruthy();expect(view.queryByText('PENDING_CONFIRMATION')).toBeNull();});
   it('keeps the same command context for an uncertain retry',async()=>{mockCreate.mockRejectedValueOnce(new ApiError('TIMEOUT','timeout')).mockResolvedValueOnce(result);const view=await render(<BookingReviewScreen {...props}/>);fireEvent.press(view.getByText('Отправить заявку'));await waitFor(()=>expect(view.getByText('Проверить заявку')).toBeTruthy());fireEvent.press(view.getByText('Проверить заявку'));await waitFor(()=>expect(view.getAllByText('Клиника подтверждает заявку').length).toBeGreaterThan(0));expect(mockCreate).toHaveBeenCalledTimes(2);expect(mockCreate.mock.calls[1][1]).toEqual(mockCreate.mock.calls[0][1]);expect(mockCreate.mock.calls[1][2]).toBe(mockCreate.mock.calls[0][2]);});
   it('reads the returned hold and refreshes PENDING to server-authored CONFIRMED',async()=>{mockCreate.mockResolvedValue(result);mockRead.mockResolvedValueOnce(pending).mockResolvedValueOnce({...pending,status:'CONFIRMED',statusCode:'CONFIRMED',statusTitle:'Запись подтверждена',safeDescription:'Клиника подтвердила выбранное время.',nextActionCode:'VIEW_APPOINTMENT',aggregateVersion:2});const view=await render(<BookingReviewScreen {...props}/>);fireEvent.press(view.getByText('Отправить заявку'));await waitFor(()=>expect(view.getAllByText('Клиника подтверждает заявку').length).toBeGreaterThan(0));expect(mockRead).toHaveBeenCalledWith('credential-a',result.holdId);fireEvent.press(view.getByText('Обновить статус'));await waitFor(()=>expect(view.getAllByText('Запись подтверждена').length).toBeGreaterThan(0));expect(view.getAllByText('Клиника подтвердила выбранное время.').length).toBeGreaterThan(0);expect(mockCreate).toHaveBeenCalledTimes(1);});

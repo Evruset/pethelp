@@ -57,7 +57,7 @@ export const CLINIC_PATIENT_DETAIL_SQL = `
     LEFT JOIN clinic_schema.clinic_staff staff
       ON staff.id=s.staff_id AND staff.clinic_location_id=$2::uuid
   )
-  SELECT p.id::text AS patient_id,p.name AS display_name,p.species,p.breed,p.sex,p.birth_date,
+  SELECT p.id::text AS patient_id,p.name AS display_name,p.species,p.breed,p.sex,to_char(p.birth_date, 'YYYY-MM-DD') AS birth_date,
     v.first_qualified_at AS first_seen_at,v.last_qualified_at AS last_seen_at,
     local_profile.alias AS local_alias,
     local_profile.administrative_reference AS local_administrative_reference,
@@ -95,6 +95,8 @@ export class ClinicPatientDetailService {
   }): Promise<ClinicPatientDetailDto> {
     const policyVersion = this.policyVersion();
     return this.database.withTransaction(async (client) => {
+      // PostgreSQL renders timestamptz inside the JSON appointment summaries in the session zone.
+      await client.query("SET LOCAL TIME ZONE 'UTC'");
       await client.query("SET LOCAL statement_timeout = '750ms'");
       if (!input.employee.clinicIds?.includes(input.clinicId)) throw DomainErrors.clinicScopeMismatch();
       await this.clinicAccess.assertPatientRegistryReadAccess(client, input.employee, input.clinicId, input.locationId);

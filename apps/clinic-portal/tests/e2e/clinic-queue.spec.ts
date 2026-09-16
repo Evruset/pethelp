@@ -161,10 +161,10 @@ test('keeps an expired-but-not-transitioned MANUAL_CONFIRM_PENDING fixture in au
 
   await expect(rowFor(page, 'Барс')).toContainText('1');
   await expect(rowFor(page, 'Барс')).toContainText('SLA просрочен');
-  await expect(rowFor(page, 'Барс')).toContainText('backend ещё не перевёл заявку');
+  await expect(rowFor(page, 'Барс')).toContainText('Срок истёк. Ожидаем обновления статуса заявки.');
   await expect(rowFor(page, 'Барс').getByRole('button', { name: 'Недоступно' })).toBeDisabled();
   await expect(rowFor(page, 'Шарик')).toContainText('2');
-  await expect(rowFor(page, 'Шарик').getByRole('button', { name: 'Ожидает очередь' })).toBeDisabled();
+  await expect(rowFor(page, 'Шарик').getByRole('button', { name: 'Подтвердить' })).toBeEnabled();
 });
 
 test('presents not-applicable and unknown SLA explicitly without relying on color', async ({ page, context, baseURL }) => {
@@ -257,6 +257,14 @@ test('declines with a required reason and refreshes the authoritative queue', as
   }]);
 });
 
+test('hides unsupported alternative time in Pilot', async ({page,context,baseURL})=>{
+  test.skip(process.env.MVP_SCOPE_PROFILE !== 'PILOT_V1');
+  await addClinicSession(context,baseURL);
+  await page.goto(`/clinics/${clinicId}/locations/${locationId}/queue`);
+  await expect(rowFor(page,'Барс')).toBeVisible();
+  await expect(page.getByRole('button',{name:'Другое время'})).toHaveCount(0);
+});
+
 test('requests notes once and keeps the authoritative updated row', async ({ page, context, baseURL }) => {
   await addClinicSession(context, baseURL);
   await page.goto(`/clinics/${clinicId}/locations/${locationId}/queue`);
@@ -264,8 +272,10 @@ test('requests notes once and keeps the authoritative updated row', async ({ pag
   const dialog = page.getByRole('dialog', { name: 'Запросить уточнения' });
   await dialog.getByLabel('Что нужно уточнить у владельца').fill('Подтвердите дату вакцинации');
   await dialog.getByRole('button', { name: 'Запросить' }).click();
-  await expect(page.getByRole('status')).toContainText('Запрос уточнений отправлен владельцу. Очередь обновлена.');
+  await expect(page.getByRole('status')).toContainText('Вопрос сохранён. Свяжитесь с владельцем самостоятельно до истечения срока заявки.');
   await expect(rowFor(page, 'Барс')).toContainText('Запрошены уточнения');
+  for (const pet of ['Барс', 'Шарик']) await expect(rowFor(page, pet).getByRole('button', {name:'Подтвердить'})).toBeEnabled();
+  await expect(page.getByLabel('Сроки загруженных заявок')).toContainText('Последнее действие — уточнение у 1');
   expect(notesRequests).toEqual([{
     holdId: holdA,
     noteRequest: 'Подтвердите дату вакцинации',
@@ -386,6 +396,44 @@ test(`handles ${mode} safely and applies the idempotency policy on explicit retr
 });
 }
 
+test('keeps the visit, SLA and all queue actions inside the mobile viewport', async ({ page, context, baseURL }) => {
+  await addClinicSession(context, baseURL);
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto(`/clinics/${clinicId}/locations/${locationId}/queue`);
+  const table = page.getByRole('table', { name: /Заявки в очереди/ });
+  await expect(table.getByRole('columnheader')).toHaveCount(4);
+  const row = rowFor(page, 'Барс');
+  await expect(row.getByRole('cell')).toHaveCount(4);
+  await expect(row.getByRole('time')).toBeVisible();
+  await expect(row).toContainText('SLA скоро истечёт');
+  await expect(row.getByRole('button', { name: 'Подтвердить' })).toBeEnabled();
+  await expect(rowFor(page, 'Шарик').getByRole('button', { name: 'Ожидает очередь' })).toBeDisabled();
+  for (const width of [375, 320, 768]) {
+    await page.setViewportSize({ width, height: 812 });
+    expect(await table.evaluate((element) => {
+      const content = element.closest('.vh-clinic-content')!;
+      return content.scrollWidth <= content.clientWidth && Array.from(element.querySelectorAll('button')).every((button) => {
+        const rect = button.getBoundingClientRect();
+        return rect.left >= content.getBoundingClientRect().left && rect.right <= window.innerWidth && rect.height >= 44;
+      });
+    })).toBe(true);
+    if (evidenceDir && width === 375) await page.screenshot({ path: `${evidenceDir}/portal-queue-mobile.png` });
+  }
+});
+
+test('keeps queue warnings and the empty state readable in dark mode', async ({ page, context, baseURL }) => {
+  await addClinicSession(context, baseURL);
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.goto(`/clinics/${clinicId}/locations/${locationId}/queue`);
+  await expect(rowFor(page, 'Барс')).toContainText('Внимание: срок подтверждения истекает.');
+  const checkPanel = () => new AxeBuilder({ page }).include('.vh-queue-panel').analyze();
+  expect((await checkPanel()).violations).toEqual([]);
+  items = [];
+  await page.getByRole('button', { name: 'Обновить' }).click();
+  await expect(page.getByText('Нет заявок, ожидающих подтверждения')).toBeVisible();
+  expect((await checkPanel()).violations).toEqual([]);
+});
+
 test('keeps critical queue actions keyboard-accessible at tablet width', async ({ page, context, baseURL }) => {
   await page.setViewportSize({ width: 768, height: 900 });
   await addClinicSession(context, baseURL);
@@ -401,6 +449,7 @@ test('keeps critical queue actions keyboard-accessible at tablet width', async (
 });
 
 test('proposes an alternative with version fencing and removes the row after authoritative readback', async ({ page, context, baseURL }) => {
+  test.skip(process.env.MVP_SCOPE_PROFILE === 'PILOT_V1');
   await addClinicSession(context, baseURL);
   await page.goto(`/clinics/${clinicId}/locations/${locationId}/queue`);
   await rowFor(page, 'Барс').getByRole('button', { name: 'Другое время' }).click();
@@ -438,6 +487,7 @@ test('refreshes queue after retryable confirm conflict without fencing the row',
 });
 
 test('groups alternative slots by date and preserves selection after retryable conflict', async ({ page, context, baseURL }, testInfo) => {
+  test.skip(process.env.MVP_SCOPE_PROFILE === 'PILOT_V1');
   alternativeMode = 'slot-locked-retry';
   await addClinicSession(context, baseURL);
   await uiStep(page, testInfo, 'Открыть очередь для альтернативного времени', () => page.goto(`/clinics/${clinicId}/locations/${locationId}/queue`));

@@ -35,7 +35,7 @@ import { mvpScope } from '../config/mvp-scope.config';
     { provide: OTP_DELIVERY_PORT, useExisting: DeterministicOtpDeliveryStub },
     OwnerAppointmentsService,
     OwnerPetService,
-    OcrDocumentWorker,
+    ...(mvpScope.pilot ? [] : [OcrDocumentWorker]),
     CapabilityEvaluatorService,
   ],
   exports: [

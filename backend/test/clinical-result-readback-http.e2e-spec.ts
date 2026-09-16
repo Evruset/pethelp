@@ -25,16 +25,42 @@ describe('W7-B2 canonical clinical Result readback (real PostgreSQL HTTP)',()=>{
     expect((await current()).body).toEqual({visitId:I.visit,result:null,amendments:[]});
     const keyA=randomUUID(),keyB=randomUUID();const attempts=await Promise.all([create(keyA,'Canonical draft'),create(keyB,'Competing draft')]);expect(attempts.map(r=>r.status).sort()).toEqual([201,409]);
     const winner=attempts.find(r=>r.status===201)!;const winnerKey=winner===attempts[0]?keyA:keyB;const resultId=winner.body.id as string;
-    const replay=await create(winnerKey,'Canonical draft');expect(replay.status).toBe(201);expect(replay.body.id).toBe(resultId);
+    const original = winner.body.clinicalSummary as string;
+    const replay=await create(winnerKey,original);expect(replay.status).toBe(201);expect(replay.body.id).toBe(resultId);
+    const changed = await create(winnerKey, 'Changed draft');
+    expect(changed.status).toBe(409);
+    expect(changed.body.code).toBe('IDEMPOTENCY_KEY_REUSED');
+    expect(changed.body.currentResult).toBeUndefined();
     const conflict=attempts.find(r=>r.status===409)!;expect(conflict.body).toMatchObject({code:'CLINICAL_RESULT_ALREADY_EXISTS',currentResult:{id:resultId,status:'DRAFT'}});
     expect((await db.query(`SELECT count(*)::int count FROM clinical_schema.visit_results WHERE visit_id=$1`,[I.visit])).rows[0].count).toBe(1);
     expect((await db.query(`SELECT count(*)::int count FROM audit_schema.audit_log WHERE action='clinical.result.draft.created' AND aggregate_id=$1`,[resultId])).rows[0].count).toBe(1);
     expect((await db.query(`SELECT count(*)::int count FROM booking_schema.outbox_events WHERE event_type='clinical.result.draft.created' AND aggregate_id=$1`,[resultId])).rows[0].count).toBe(1);
-    expect((await current()).body).toMatchObject({visitId:I.visit,result:{id:resultId,status:'DRAFT',clinicalSummary:'Canonical draft'},amendments:[]});
+    expect((await current()).body).toMatchObject({visitId:I.visit,result:{id:resultId,status:'DRAFT',clinicalSummary:original},amendments:[]});
 
+    const receipt = (await db.query(`SELECT response_body,request_fingerprint FROM booking_schema.idempotency_records
+      WHERE scope=$1 AND idempotency_key=$2`, ['clinical.result.create-draft:'+I.visit, winnerKey])).rows[0];
+    expect(receipt.response_body).toEqual({ id: resultId });
+    expect(receipt.request_fingerprint).toMatch(/^[a-f0-9]{64}$/);
+    const setFingerprint = async (value: string | null) => db.query(`UPDATE booking_schema.idempotency_records
+      SET request_fingerprint=$1 WHERE scope=$2 AND idempotency_key=$3`, [value, 'clinical.result.create-draft:'+I.visit, winnerKey]);
+    await setFingerprint(null);
+    expect((await create(winnerKey.toUpperCase(), original)).body).toEqual(winner.body);
+    expect((await create(winnerKey, 'Wrong historical text')).status).toBe(409);
+    await setFingerprint(receipt.request_fingerprint);
+    const edited = await request(app.getHttpServer()).patch(`/v1/clinic/visits/${I.visit}/results/${resultId}`)
+      .set('Authorization', `Bearer ${await vetToken()}`).set('If-Match','1').set('X-Correlation-ID', randomUUID())
+      .send({clinicalSummary:'Edited draft'}).expect(200);
+    expect((await create(winnerKey, '  '+original+'  ')).body).toEqual(edited.body);
+    expect((await create(winnerKey, 'Edited draft')).status).toBe(409);
     const published=await request(app.getHttpServer()).post(`/v1/clinic/visits/${I.visit}/results/${resultId}/publish`).set('Authorization',`Bearer ${await vetToken()}`).set('X-Correlation-ID',randomUUID());expect(published.status).toBe(200);
+    expect((await create(winnerKey, original)).body).toMatchObject({ id: resultId, status: 'PUBLISHED', clinicalSummary: 'Edited draft' });
+    expect((await create(winnerKey, 'Edited draft')).status).toBe(409);
+    await db.query('DELETE FROM booking_schema.idempotency_records WHERE scope=$1 AND idempotency_key=$2',
+      ['clinical.result.create-draft:'+I.visit, winnerKey]);
+    expect((await create(winnerKey, 'Edited draft')).status).toBe(409);
+    expect((await create(winnerKey, original)).status).toBe(409);
     const amendmentIds:string[]=[];for(const content of ['First correction','Second correction']){const response=await request(app.getHttpServer()).post(`/v1/clinic/visits/${I.visit}/results/${resultId}/amendments`).set('Authorization',`Bearer ${await vetToken()}`).set('Idempotency-Key',randomUUID()).set('X-Correlation-ID',randomUUID()).send({content});expect(response.status).toBe(201);amendmentIds.push(response.body.id);}
-    const before=await snapshot(db,resultId);const read=await current();expect(read.status).toBe(200);expect(read.body).toMatchObject({visitId:I.visit,result:{id:resultId,status:'PUBLISHED',clinicalSummary:'Canonical draft'},amendments:[{amendmentId:amendmentIds[0],content:'First correction'},{amendmentId:amendmentIds[1],content:'Second correction'}]});expect(await snapshot(db,resultId)).toEqual(before);
+    const before=await snapshot(db,resultId);const read=await current();expect(read.status).toBe(200);expect(read.body).toMatchObject({visitId:I.visit,result:{id:resultId,status:'PUBLISHED',clinicalSummary:'Edited draft'},amendments:[{amendmentId:amendmentIds[0],content:'First correction'},{amendmentId:amendmentIds[1],content:'Second correction'}]});expect(await snapshot(db,resultId)).toEqual(before);
     expect((await current(await token(I.foreignVet,[Role.CLINIC_VETERINARIAN],[I.foreignClinic],[I.foreignLocation]))).status).toBe(403);
     expect((await current(await token(I.vet,[Role.CLINIC_VETERINARIAN],[I.clinic],[I.foreignLocation]))).status).toBe(403);
     expect((await current(await token(I.admin,[Role.CLINIC_ADMIN],[I.clinic],[I.location]))).status).toBe(403);

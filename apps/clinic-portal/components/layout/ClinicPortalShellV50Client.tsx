@@ -6,6 +6,15 @@ import type { ReactNode } from 'react';
 import { EffectiveSessionProvider, useEffectiveSession } from '@/components/auth/EffectiveSessionProvider';
 import { clinicShellPersona, resolveClinicShellNavigation } from './clinicPortalShellNavigation';
 
+const navigationPaths: Record<string, string> = {
+  '': 'M3 10 12 3l9 7v11h-6v-7H9v7H3z',
+  queue: 'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0ZM12 7v5l3 2',
+  schedule: 'M5 5h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2ZM7 3v4m10-4v4M3 10h18',
+  'staff-scheduling': 'M5 5h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2ZM7 3v4m10-4v4M3 10h18M8 15l3 3 5-5',
+  patients: 'M4 5h12v16H4zM8 5V2h12v15h-4M8 10h4m-4 5h3',
+  'vet/visits': 'M5 4h14a2 2 0 0 1 2 2v13a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2ZM12 9v7m-3.5-3.5h7',
+};
+
 function ShellNavigation({ clinicId, locationId, patientsEnabled, workspaceHomeEnabled, pilot, compact = false }: { clinicId: string; locationId: string; patientsEnabled: boolean; workspaceHomeEnabled: boolean; pilot: boolean; compact?: boolean }) {
   const pathname = usePathname();
   const { session, loading, error, hasCapability, hasClinicScope, refresh } = useEffectiveSession();
@@ -50,10 +59,17 @@ function ShellNavigation({ clinicId, locationId, patientsEnabled, workspaceHomeE
         href={href}
         aria-current={selected ? 'page' : undefined}
         aria-label={item.ariaLabel}
+        title={pilot && !compact ? item.label : undefined}
         data-selected={selected ? 'true' : 'false'}
         onFocus={compact ? (event) => event.currentTarget.scrollIntoView({ block: 'nearest', inline: 'nearest' }) : undefined}
       >
-        <span className="vh-v50-nav-icon" aria-hidden="true">{item.icon}</span>
+        <span className="vh-v50-nav-icon" aria-hidden="true">
+          {pilot && navigationPaths[item.href] ? (
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+              <path d={navigationPaths[item.href]} />
+            </svg>
+          ) : item.icon}
+        </span>
         <span className="vh-v50-nav-label">{compact ? item.shortLabel : item.label}</span>
       </Link>
     );
@@ -77,6 +93,7 @@ function ShellFrame({ clinicId, locationId, patientsEnabled, workspaceHomeEnable
       data-testid="clinic-portal-shell"
       data-shell-version="v50"
       data-shell-role={persona}
+      data-pilot={pilot || undefined}
     >
       <a className="vh-v50-skip-link vh-v51-skip-link" href="#clinic-v50-content">Перейти к содержимому</a>
 
@@ -88,7 +105,9 @@ function ShellFrame({ clinicId, locationId, patientsEnabled, workspaceHomeEnable
             <small>Портал клиники</small>
           </span>
         </div>
-        <p className="vh-v50-role-label">Рабочее место · {roleLabel}</p>
+        <p className="vh-v50-role-label">
+          {pilot ? <>Рабочая область<strong>{roleLabel}</strong></> : <>Рабочее место · {roleLabel}</>}
+        </p>
         <nav className="vh-clinic-nav" aria-label={`Разделы локации для роли ${roleLabel}`}>
           <ShellNavigation clinicId={clinicId} locationId={locationId} patientsEnabled={patientsEnabled} workspaceHomeEnabled={workspaceHomeEnabled} pilot={pilot} />
         </nav>

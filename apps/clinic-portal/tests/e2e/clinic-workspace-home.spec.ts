@@ -10,7 +10,7 @@ const mockPort = 3212;
 const jwtSecret = 'clinic-e2e-secret-at-least-32-bytes';
 const enabled = process.env.CLINIC_V50_WORKSPACE_HOME === 'true';
 const evidenceDir = process.env.V50_WORKSPACE_EVIDENCE_DIR;
-type Mode = 'ready' | 'empty' | 'overdue' | 'queue-degraded' | 'appointments-degraded' | 'all-degraded' | 'vet' | 'multi' | '503' | '401' | '403' | 'malformed' | 'oversized' | 'redirect' | 'timeout';
+type Mode = 'admin' | 'ready' | 'empty' | 'overdue' | 'queue-degraded' | 'appointments-degraded' | 'all-degraded' | 'vet' | 'multi' | '503' | '401' | '403' | 'malformed' | 'oversized' | 'redirect' | 'timeout';
 let mode: Mode = 'ready';
 let server: Server;
 let workspaceRequests = 0;
@@ -53,7 +53,9 @@ test.describe('enabled workspace home', () => {
 
   test('renders reception/admin-ready fixed tuple with secure same-origin BFF and exact actions', async ({ page }) => {
     await page.goto(route());
-    await expect(page.getByRole('heading', { name: 'Рабочее пространство' })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 1, name: 'Рабочее пространство' })).toBeVisible();
+    await expect(page.getByRole('main').getByRole('heading', { level: 2 }).first()).toHaveText('Очередь');
+    await expect(page.getByRole('main').getByRole('heading', { level: 2 }).nth(1)).toHaveText('Приёмы');
     await expect(page.getByText('12', { exact: true })).toBeVisible();
     await expect(page.getByText('SLA просрочен')).toHaveCount(0);
     await expect(page.getByRole('link', { name: 'Открыть очередь', exact: true })).toHaveAttribute('href', `${route()}/queue`);
@@ -89,6 +91,35 @@ test.describe('enabled workspace home', () => {
     expect(await missing.json()).toEqual({ code: 'SESSION_REQUIRED' });
   });
 
+  for (const role of ['ready', 'admin', 'vet', 'multi'] as const) {
+    test(`unconfigured summaries and scoped navigation for ${role}`, async ({ page }) => {
+      mode = role;
+      await page.goto(route());
+      const info = page.locator('.vh-workspace-card--info');
+      const reception = role !== 'vet';
+      const vet = role === 'vet' || role === 'multi';
+      const headings = [
+        ...(reception ? ['Расписание'] : []),
+        ...(vet ? ['Работа врача'] : []),
+        ...(reception ? ['Качество'] : []),
+      ];
+      await expect(info.getByRole('heading')).toHaveText(headings);
+      await expect(info.getByText('Сводка раздела пока не настроена.')).toHaveCount(headings.length);
+      await expect(info.locator('a, button, dl')).toHaveCount(0);
+      await expect(page.locator('.vh-workspace-action')).toHaveCount(reception ? 2 : 0);
+      await expect(page.getByText(/Нет срочных задач/)).toHaveCount(0);
+      for (const [path, allowed] of [
+        ['schedule', reception],
+        ['vet/visits', vet],
+        ['quality', reception && process.env.MVP_SCOPE_PROFILE !== 'PILOT_V1'],
+      ] as const) {
+        const link = page.locator(`aside nav a[href="${route()}/${path}"]`);
+        if (allowed) await expect(link).toBeVisible();
+        else await expect(link).toHaveCount(0);
+      }
+    });
+  }
+
   test('presents veterinarian-only and multi-role union without synthetic facts', async ({ page }) => {
     mode = 'vet'; await page.goto(route());
     await expect(page.getByText('Персональная сводка врача пока не подключена.')).toBeVisible();
@@ -110,12 +141,17 @@ test.describe('enabled workspace home', () => {
 
   test('shows empty, textual SLA and bounded partial/all degradation states', async ({ page }) => {
     mode = 'empty'; await page.goto(route());
-    await expect(page.getByText('Сейчас нет срочных операционных задач.')).toBeVisible();
+    await expect(page.getByText('Нет срочных задач в очереди и приёмах.')).toBeVisible();
     await captureAt(page, 'empty', [{ width: 1440, height: 900 }]);
+    mode = '503';
+    await page.getByRole('button', { name: 'Обновить данные' }).click();
+    await expect(page.getByText('Данные могут быть устаревшими.')).toBeVisible();
+    await expect(page.getByText(/Нет срочных задач/)).toHaveCount(0);
     mode = 'overdue'; await page.reload(); await expect(page.getByText('SLA просрочен')).toBeVisible();
     for (const degraded of ['queue-degraded', 'appointments-degraded', 'all-degraded'] as Mode[]) {
       mode = degraded; await page.reload();
       await expect(page.getByText('Данные раздела временно недоступны.').first()).toBeVisible();
+      await expect(page.getByText(/Нет срочных задач/)).toHaveCount(0);
       const cards = page.locator('.vh-workspace-card--error');
       await expect(cards.getByRole('link')).toHaveCount(0);
       if (degraded === 'queue-degraded') await captureAt(page, 'partial-degradation', [{ width: 1440, height: 900 }]);
@@ -210,12 +246,13 @@ function route() { return `/clinics/${clinicId}/locations/${locationId}`; }
 function bff() { return `/api/clinic/${clinicId}/locations/${locationId}/workspace-home`; }
 function effectiveSession() {
   const caps = mode === 'vet' ? ['clinical.visit.workspace.read'] : mode === 'multi' ? ['booking.queue.read','appointment.registry.read','schedule.read','clinical.visit.workspace.read','quality.read'] : ['booking.queue.read','appointment.registry.read','schedule.read','quality.read'];
-  return { subjectId: 'employee-e2e', roles: mode === 'vet' ? ['CLINIC_VETERINARIAN'] : mode === 'multi' ? ['CLINIC_RECEPTIONIST','CLINIC_VETERINARIAN'] : ['CLINIC_RECEPTIONIST'], effectiveCapabilities: caps, clinicScopes: [{ clinicId, locationId }] };
+  return { subjectId: 'employee-e2e', roles: mode === 'admin' ? ['CLINIC_ADMIN'] : mode === 'vet' ? ['CLINIC_VETERINARIAN'] : mode === 'multi' ? ['CLINIC_RECEPTIONIST','CLINIC_VETERINARIAN'] : ['CLINIC_RECEPTIONIST'], effectiveCapabilities: caps, clinicScopes: [{ clinicId, locationId }] };
 }
 function snapshot() {
   const at = '2026-07-31T10:00:00.000Z';
-  const queue = mode === 'queue-degraded' || mode === 'all-degraded' ? unavailable('QUEUE','TEMPORARILY_UNAVAILABLE',at) : { kind:'QUEUE',availability:'AVAILABLE',generatedAt:at,facts:{waitingCount:mode==='empty'?0:12,requiresActionCount:mode==='empty'?0:3,oldestWaitAgeBucket:'5_TO_10_MIN',slaRisk:mode==='overdue'?'OVERDUE':'DUE_SOON'},action:{route:'queue',labelKey:'WORKSPACE_OPEN_QUEUE'} };
-  const appointments = mode === 'appointments-degraded' || mode === 'all-degraded' ? unavailable('APPOINTMENTS','TEMPORARILY_UNAVAILABLE',at) : { kind:'APPOINTMENTS',availability:'AVAILABLE',generatedAt:at,facts:{todayCount:mode==='empty'?0:8,requiresActionCount:mode==='empty'?0:2,nextScheduledAt:'2026-07-31T12:00:00.000Z'},action:{route:'appointments',labelKey:'WORKSPACE_OPEN_APPOINTMENTS'} };
+  const empty = mode === 'empty' || mode === 'queue-degraded' || mode === 'appointments-degraded';
+  const queue = mode === 'queue-degraded' || mode === 'all-degraded' ? unavailable('QUEUE','TEMPORARILY_UNAVAILABLE',at) : { kind:'QUEUE',availability:'AVAILABLE',generatedAt:at,facts:{waitingCount:empty?0:12,requiresActionCount:empty?0:3,oldestWaitAgeBucket:empty?'NONE':'5_TO_10_MIN',slaRisk:empty?'NONE':mode==='overdue'?'OVERDUE':'DUE_SOON'},action:{route:'queue',labelKey:'WORKSPACE_OPEN_QUEUE'} };
+  const appointments = mode === 'appointments-degraded' || mode === 'all-degraded' ? unavailable('APPOINTMENTS','TEMPORARILY_UNAVAILABLE',at) : { kind:'APPOINTMENTS',availability:'AVAILABLE',generatedAt:at,facts:{todayCount:empty?0:8,requiresActionCount:empty?0:2,nextScheduledAt:empty?null:'2026-07-31T12:00:00.000Z'},action:{route:'appointments',labelKey:'WORKSPACE_OPEN_APPOINTMENTS'} };
   const sections = mode === 'vet' ? [unavailable('QUEUE','NOT_AUTHORIZED',at),unavailable('SCHEDULE','NOT_AUTHORIZED',at),unavailable('APPOINTMENTS','NOT_AUTHORIZED',at),unavailable('VETERINARIAN','NOT_CONFIGURED',at),unavailable('QUALITY','NOT_AUTHORIZED',at)] : [queue,unavailable('SCHEDULE','NOT_CONFIGURED',at),appointments,mode==='multi'?unavailable('VETERINARIAN','NOT_CONFIGURED',at):unavailable('VETERINARIAN','NOT_AUTHORIZED',at),unavailable('QUALITY','NOT_CONFIGURED',at)];
   return { clinicId, locationId, serverNow:at, generatedAt:at, freshness:{state:'FRESH',maxAgeSeconds:30}, sections };
 }

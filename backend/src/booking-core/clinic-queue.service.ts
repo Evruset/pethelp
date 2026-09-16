@@ -105,7 +105,12 @@ export class ClinicQueueService {
 
       const serverNow = await this.dbNow(client);
       const result = await client.query<ManualConfirmationQueueRow>(`
+        WITH ranked AS (
         SELECT h.id AS hold_id, h.version AS hold_version,
+               row_number() OVER (ORDER BY
+                 (h.confirmation_sla_expires_at > $3::timestamptz
+                  AND audit.action IS DISTINCT FROM 'booking.notes.requested') DESC,
+                 h.state_changed_at, h.id) AS decision_rank,
                h.expires_at AS hold_expires_at,
                h.state_changed_at AS manual_confirm_pending_at,
                h.confirmation_sla_expires_at,
@@ -124,15 +129,19 @@ export class ClinicQueueService {
           FROM audit_schema.audit_log
           WHERE aggregate_type = 'booking_hold'
             AND aggregate_id = h.id
-          ORDER BY occurred_at DESC
+          ORDER BY occurred_at DESC, id DESC
           LIMIT 1
         ) audit ON true
         WHERE s.clinic_location_id = $1::uuid
           AND h.state = 'MANUAL_CONFIRM_PENDING'
           AND h.confirmation_sla_expires_at IS NOT NULL
-        ORDER BY h.state_changed_at ASC, h.id ASC
-        LIMIT $2
-      `, [input.locationId, input.limit]);
+        ), visible AS (
+          -- Keep the next decision reachable even when the page is full of clarifications.
+          SELECT * FROM ranked ORDER BY (decision_rank=1) DESC, manual_confirm_pending_at, hold_id
+          LIMIT $2
+        )
+        SELECT * FROM visible ORDER BY manual_confirm_pending_at, hold_id
+      `, [input.locationId, input.limit, serverNow]);
 
       return {
         clinicId: input.clinicId,

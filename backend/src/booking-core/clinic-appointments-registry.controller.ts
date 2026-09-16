@@ -66,6 +66,7 @@ export class ClinicAppointmentsRegistryController {
   @ApiBadRequestResponse({ description: 'Bucket, limit or cursor is invalid.' })
   @ApiUnauthorizedResponse({ description: 'Clinic employee JWT is required.' })
   @ApiForbiddenResponse({ description: 'Capability, clinic, location and active membership are required.' })
+  @ApiNotFoundResponse({ description: 'Appointment registry rollout is disabled.' })
   list(
     @Param('clinicId') clinicId: string,
     @Param('locationId') locationId: string,
@@ -74,6 +75,9 @@ export class ClinicAppointmentsRegistryController {
     @Query('cursor') cursor: string | undefined,
     @CurrentUser() employee: JwtPayload,
   ) {
+    if (!isClinicAppointmentsRegistryEnabled()) {
+      throw new NotFoundException({ code: 'NOT_FOUND', message: 'Not found' });
+    }
     return this.registry.list({
       clinicId: idOrThrow(clinicId),
       locationId: idOrThrow(locationId),

@@ -3,15 +3,27 @@ import { resetBookingPersistence } from './helpers/booking-test-reset';
 import type { INestApplication } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import request from 'supertest';
 import { Role } from '../src/auth/auth.types';
 import { BookingErrorFilter } from '../src/common/booking-error.filter';
 import { config } from '../src/config';
 import { DatabaseService } from '../src/database/database.service';
+import { BookingService } from '../src/booking-core/booking.service';
 import { NestRoot } from '../src/nest-root-full';
 
 jest.setTimeout(90_000);
+
+const scopeProfile = process.env.MVP_SCOPE_PROFILE?.trim() ?? 'LEGACY_COMPAT';
+const isPilot = scopeProfile === 'PILOT_V1';
+const pilotOnly = isPilot ? it : it.skip;
+const legacyOnly = isPilot ? it.skip : it;
+const sharedQueueCommands = ['confirm', 'decline', 'request-notes'] as const;
+const queueCommands = isPilot ? sharedQueueCommands : [...sharedQueueCommands, 'propose-alternative'] as const;
+const commandRaces = [
+  ['confirm-vs-decline', 'confirm', 'decline'],
+  ...(isPilot ? [] : [['request-notes-vs-propose', 'request-notes', 'propose']] as const),
+] as const;
 
 const IDS = {
   owner: '11000000-0000-4000-8000-000000000001',
@@ -44,7 +56,7 @@ type Actor = {
   capabilities?: string[];
 };
 
-describe('Clinic Queue HTTP authority matrix', () => {
+describe(`Clinic Queue HTTP authority matrix (${scopeProfile})`, () => {
   let app: INestApplication;
   let database: DatabaseService;
   let jwt: JwtService;
@@ -72,9 +84,9 @@ describe('Clinic Queue HTTP authority matrix', () => {
     .get(`/v1/clinic/${clinicId}/locations/${locationId}/booking-queue${limit ? `?limit=${limit}` : ''}`)
     .set('Authorization', `Bearer ${await tokenFor(input)}`);
 
-  const confirm = async (input: Actor, idempotencyKey = randomUUID(), version: number | null = 1) => {
+  const confirm = async (input: Actor, idempotencyKey = randomUUID(), version: number | null = 1, holdId = IDS.hold) => {
     const command = request(app.getHttpServer())
-      .post(`/v1/clinic/booking-holds/${IDS.hold}/confirm`)
+      .post(`/v1/clinic/booking-holds/${holdId}/confirm`)
       .set('Authorization', `Bearer ${await tokenFor(input)}`)
       .set('Idempotency-Key', idempotencyKey)
       .set('X-Correlation-ID', randomUUID());
@@ -91,7 +103,92 @@ describe('Clinic Queue HTTP authority matrix', () => {
     return version === null ? command : command.set('If-Match', String(version));
   };
 
-  it('blocks legacy cancellation mutations in PILOT before authentication or state change', async () => {
+  const cancelPending = async (key: string) => request(app.getHttpServer())
+    .post(`/v1/owner/bookings/${IDS.hold}/cancel`)
+    .set('Authorization', `Bearer ${await tokenFor({ sub: IDS.owner, roles: [Role.OWNER] })}`)
+    .set('Idempotency-Key', key)
+    .set('If-Match', '1')
+    .set('X-Correlation-ID', randomUUID())
+    .send({ reasonCode: 'OTHER' });
+
+  pilotOnly('does not confirm a started slot even when an old request still has SLA left',async()=>{
+    await database.query("UPDATE clinic_schema.appointment_slots SET starts_at=now()-interval '1 minute',ends_at=now()+interval '29 minutes' WHERE id=$1",[IDS.slot]);
+    const before=await mutationSnapshot(database);
+    expect(await confirm(allowed())).toMatchObject({status:422,body:{code:'HOLD_EXPIRED'}});
+    expect(await mutationSnapshot(database)).toEqual(before);
+  });
+
+  pilotOnly('allows cancellation before the manual SLA and replays it once', async () => {
+    const key = randomUUID();
+    expect((await cancelPending(key)).status).toBe(200);
+    expect((await cancelPending(key)).status).toBe(200);
+    expect(await app.get(BookingService).expireHolds()).toEqual({ expired: 0 });
+    const slot = await database.query('SELECT held_count FROM clinic_schema.appointment_slots WHERE id=$1', [IDS.slot]);
+    expect(slot.rows[0].held_count).toBe(0);
+  });
+
+  pilotOnly('rejects confirm and cancel at the manual SLA and replays both after delayed expiry', async () => {
+    await database.query(`UPDATE booking_schema.booking_holds SET confirmation_sla_expires_at=clock_timestamp(),
+      expires_at=clock_timestamp()+interval '50 seconds' WHERE id=$1`, [IDS.hold]);
+    const confirmKey = randomUUID();
+    const cancelKey = randomUUID();
+    const checkCommands = async () => {
+      expect(await confirm(allowed(), confirmKey)).toMatchObject({ status: 422, body: { code: 'HOLD_EXPIRED' } });
+      expect(await cancelPending(cancelKey)).toMatchObject({ status: 422, body: { code: 'HOLD_EXPIRED' } });
+    };
+    const snapshot = async () => (await database.query(`
+      SELECT h.state, h.version, s.held_count, s.booked_count,
+        (SELECT array_agg(event_type) FROM booking_schema.outbox_events WHERE aggregate_id=h.id) effects,
+        (SELECT count(*)::int FROM audit_schema.audit_log WHERE aggregate_id=h.id) audits
+      FROM booking_schema.booking_holds h JOIN clinic_schema.appointment_slots s ON s.id=h.slot_id
+      WHERE h.id=$1`, [IDS.hold])).rows[0];
+    await checkCommands();
+    await checkCommands();
+    expect(await confirm(allowed(), confirmKey, 2)).toMatchObject({ status: 409, body: { code: 'IDEMPOTENCY_PAYLOAD_CONFLICT' } });
+    expect(await snapshot()).toEqual({ state: 'MANUAL_CONFIRM_PENDING', version: 1, held_count: 1, booked_count: 0, effects: null, audits: 0 });
+    const worker = app.get(BookingService);
+    expect(await worker.expireHolds()).toEqual({ expired: 1 });
+    await checkCommands();
+    expect(await worker.expireHolds()).toEqual({ expired: 0 });
+    expect(await snapshot()).toEqual({ state: 'EXPIRED', version: 2, held_count: 0, booked_count: 0, effects: ['booking.hold.expired.v1'], audits: 1 });
+  });
+
+  pilotOnly('uses expires_at for pending holds without an SLA and preserves version checks after expiry', async () => {
+    await database.query(`UPDATE booking_schema.booking_holds SET confirmation_sla_expires_at=NULL,
+      expires_at=clock_timestamp()-interval '1 second' WHERE id=$1`, [IDS.hold]);
+    const worker = app.get(BookingService);
+    expect(await worker.expirationBacklog()).toMatchObject({ overdueCount: 1 });
+    expect(await cancelPending(randomUUID())).toMatchObject({ status: 422, body: { code: 'HOLD_EXPIRED' } });
+    expect(await confirm(allowed())).toMatchObject({ status: 422, body: { code: 'HOLD_EXPIRED' } });
+    expect(await worker.expireHolds()).toEqual({ expired: 1 });
+    expect(await worker.expireHolds()).toEqual({ expired: 0 });
+    expect(await worker.expirationBacklog()).toMatchObject({ overdueCount: 0 });
+    expect(await cancelPending(randomUUID())).toMatchObject({ status: 409, body: { code: 'BOOKING_VERSION_STALE' } });
+    expect(await confirm(allowed())).toMatchObject({ status: 409, body: { code: 'SLOT_VERSION_STALE' } });
+  });
+
+  pilotOnly('allows the clinic to skip and resume a clarification without extending its SLA', async () => {
+    await seedRecoveryQueue(database);
+    await database.query("UPDATE booking_schema.booking_holds SET state_changed_at=now()-interval '4 minutes' WHERE id=$1", [IDS.hold]);
+    const deadline = async () => (await database.query('SELECT confirmation_sla_expires_at, expires_at FROM booking_schema.booking_holds WHERE id=$1',[IDS.hold])).rows[0];
+    const original = await deadline();
+    expect((await requestNotes(allowed())).status).toBe(200);
+    expect((await queue(allowed(), IDS.clinic, IDS.location, 1)).body.items).toMatchObject([{holdId: IDS.recoveryOlderHold}]);
+    expect((await confirm(allowed(), randomUUID(), 1, IDS.recoveryTieHold)).status).toBe(409);
+    expect((await confirm(allowed(), randomUUID(), 1, IDS.recoveryOlderHold)).status).toBe(200);
+    expect(await deadline()).toEqual(original);
+    expect((await confirm(allowed(), randomUUID(), 2)).status).toBe(200);
+  });
+
+  pilotOnly('keeps an earlier manual request in FIFO while its SLA is active even if its TTL has elapsed', async () => {
+    await seedRecoveryQueue(database);
+    await database.query(`UPDATE booking_schema.booking_holds SET expires_at=clock_timestamp()-interval '1 second'
+      WHERE id=$1`, [IDS.recoveryOlderHold]);
+    expect(await app.get(BookingService).expireHolds()).toEqual({ expired: 0 });
+    expect(await confirm(allowed())).toMatchObject({ status: 409, body: { code: 'QUEUE_FIFO_VIOLATION' } });
+  });
+
+  pilotOnly('blocks legacy cancellation mutations before authentication or state change', async () => {
     await request(app.getHttpServer())
       .post(`/v1/booking-holds/${IDS.hold}/release`)
       .set('Idempotency-Key', randomUUID())
@@ -159,6 +256,27 @@ describe('Clinic Queue HTTP authority matrix', () => {
     ['incompatible location scope', { sub: IDS.allowed, roles: [Role.CLINIC_RECEPTIONIST], clinicIds: [IDS.clinic], locationIds: [IDS.otherLocation] }],
   ];
 
+  pilotOnly('blocks clinic proposals and legacy alternative reads while preserving the queue and slot holds', async () => {
+    const before = await alternativeSnapshot(database);
+    expect(before).toEqual({
+      state: 'MANUAL_CONFIRM_PENDING', version: 1, sourceHeld: 1, alternativeHeld: 0,
+      swaps: '0', appointments: '0', events: '0', audits: '0',
+    });
+
+    const proposal = await proposeAlternative(allowed());
+    expect(proposal.status).toBe(404);
+    expect(await alternativeSnapshot(database)).toEqual(before);
+
+    const ownerRead = await readAlternative({ sub: IDS.owner, roles: [Role.OWNER] });
+    expect(ownerRead.status).toBe(404);
+    await request(app.getHttpServer()).get(`/v1/booking-holds/${IDS.hold}/alternative`).expect(404);
+    expect(await alternativeSnapshot(database)).toEqual(before);
+
+    const queueRead = await queue(allowed());
+    expect(queueRead.status).toBe(200);
+    expect(queueRead.body.items).toEqual([expect.objectContaining({ holdId: IDS.hold, version: 1 })]);
+  });
+
   it('allows the scoped receptionist to read only its queue', async () => {
     const response = await queue(allowed());
     expect(response.status).toBe(200);
@@ -201,7 +319,7 @@ describe('Clinic Queue HTTP authority matrix', () => {
     expect(clampedPage.body.items.slice(0, 50)).toEqual(defaultPage.body.items);
   });
 
-  it('polls the authoritative version after a missed non-terminal update and converges after multiple missed updates', async () => {
+  legacyOnly('polls the authoritative version after a missed non-terminal update and converges after multiple missed updates', async () => {
     const initial = await queue(allowed());
     expect(initial.body.items).toEqual([expect.objectContaining({ holdId: IDS.hold, version: 1 })]);
 
@@ -230,8 +348,8 @@ describe('Clinic Queue HTTP authority matrix', () => {
       .get(`/v1/booking-holds/${IDS.hold}`)
       .set('Authorization', `Bearer ${ownerToken}`)
       .expect(200);
-    expect(confirmedOwner.body).toMatchObject({ status: 'CONFIRMED', aggregateVersion: 2 });
-    expect(confirmedOwner.body).not.toHaveProperty('state');
+    expect(confirmedOwner.body).toMatchObject({ aggregateVersion: 2 });
+    expectDecisionProjection(confirmedOwner.body, 'CONFIRMED', 'readback');
 
     await resetFixtures(database);
     const declined = await decline(allowed());
@@ -241,8 +359,8 @@ describe('Clinic Queue HTTP authority matrix', () => {
       .get(`/v1/booking-holds/${IDS.hold}`)
       .set('Authorization', `Bearer ${ownerToken}`)
       .expect(200);
-    expect(declinedOwner.body).toMatchObject({ status: 'REJECTED', aggregateVersion: 2 });
-    expect(declinedOwner.body).not.toHaveProperty('state');
+    expect(declinedOwner.body).toMatchObject({ aggregateVersion: 2 });
+    expectDecisionProjection(declinedOwner.body, 'RELEASED', 'readback');
   });
 
   it.each(['confirm', 'request-notes'] as const)('returns only a transactionally consistent snapshot during concurrent %s', async (command) => {
@@ -322,8 +440,8 @@ describe('Clinic Queue HTTP authority matrix', () => {
     const key = randomUUID();
     const first = await confirm(allowed(), key);
     expect(first.status).toBe(200);
-    expect(first.body).toMatchObject({ holdId: IDS.hold, status: 'CONFIRMED' });
-    expect(first.body).not.toHaveProperty('state');
+    expect(first.body).toMatchObject({ holdId: IDS.hold });
+    expectDecisionProjection(first.body, 'CONFIRMED', 'command');
     const repeated = await confirm(allowed(), key);
     expect(repeated.status).toBe(200);
     expect(repeated.body).toEqual(first.body);
@@ -335,11 +453,11 @@ describe('Clinic Queue HTTP authority matrix', () => {
       .expect(200);
     expect(readback.body).toMatchObject({
       holdId: IDS.hold,
-      status: 'CONFIRMED',
       confirmationMode: 'MANUAL',
       nextActionCode: 'VIEW_APPOINTMENT',
       aggregateVersion: 2,
     });
+    expectDecisionProjection(readback.body, 'CONFIRMED', 'readback');
     expect(await mutationSnapshot(database)).toEqual({
       state: 'CONFIRMED', version: 2, heldCount: 0, appointments: '1', events: '1', audits: '1',
     });
@@ -361,8 +479,8 @@ describe('Clinic Queue HTTP authority matrix', () => {
     const key = randomUUID();
     const first = await decline(allowed(), key);
     expect(first.status).toBe(200);
-    expect(first.body).toMatchObject({ holdId: IDS.hold, slotId: IDS.slot, status: 'REJECTED' });
-    expect(first.body).not.toHaveProperty('state');
+    expect(first.body).toMatchObject({ holdId: IDS.hold, slotId: IDS.slot });
+    expectDecisionProjection(first.body, 'RELEASED', 'command');
     expect((await decline(allowed(), key)).body).toEqual(first.body);
     expect(await mutationSnapshot(database)).toEqual({
       state: 'RELEASED', version: 2, heldCount: 0, appointments: '0', events: '1', audits: '1',
@@ -379,8 +497,8 @@ describe('Clinic Queue HTTP authority matrix', () => {
 
     const ownerToken = await tokenFor({ sub: IDS.owner, roles: [Role.OWNER] });
     const readback = await request(app.getHttpServer()).get(`/v1/booking-holds/${IDS.hold}`).set('Authorization', `Bearer ${ownerToken}`).expect(200);
-    expect(readback.body).toMatchObject({ status: 'REJECTED', nextActionCode: 'CHOOSE_ANOTHER_SLOT', aggregateVersion: 2 });
-    expect(readback.body).not.toHaveProperty('state');
+    expect(readback.body).toMatchObject({ nextActionCode: 'CHOOSE_ANOTHER_SLOT', aggregateVersion: 2 });
+    expectDecisionProjection(readback.body, 'RELEASED', 'readback');
   });
 
   it('requests notes idempotently while preserving the pending hold and publishing the request text', async () => {
@@ -420,7 +538,7 @@ describe('Clinic Queue HTTP authority matrix', () => {
     expect(await mutationSnapshot(database)).toEqual(before);
   });
 
-  it('proposes an alternative idempotently with exact clinic scope, reserved capacity and owner readback', async () => {
+  legacyOnly('proposes an alternative idempotently with exact clinic scope, reserved capacity and owner readback', async () => {
     const key = randomUUID();
     const first = await proposeAlternative(allowed(), key);
     expect(first.status).toBe(201);
@@ -445,7 +563,7 @@ describe('Clinic Queue HTTP authority matrix', () => {
     });
   });
 
-  it('denies clinic proposal across role, membership and exact scope without alternative effects', async () => {
+  legacyOnly('denies clinic proposal across role, membership and exact scope without alternative effects', async () => {
     for (const [, actor] of deniedActors()) {
       await resetFixtures(database);
       const before = await alternativeSnapshot(database);
@@ -456,7 +574,7 @@ describe('Clinic Queue HTTP authority matrix', () => {
     }
   });
 
-  it('normalizes foreign owner read and rejects staff or unauthenticated access without disclosure', async () => {
+  legacyOnly('normalizes foreign owner read and rejects staff or unauthenticated access without disclosure', async () => {
     await proposeAlternative(allowed()).then((response) => expect(response.status).toBe(201));
     const foreign = await readAlternative({ sub: IDS.otherOwner, roles: [Role.OWNER] });
     expect(foreign.status).toBe(404);
@@ -467,7 +585,7 @@ describe('Clinic Queue HTTP authority matrix', () => {
     await request(app.getHttpServer()).get(`/v1/booking-holds/${IDS.hold}/alternative`).expect(401);
   });
 
-  it('accepts once, replays the same key, and rejects a second key without duplicate effects', async () => {
+  legacyOnly('accepts once, replays the same key, and rejects a second key without duplicate effects', async () => {
     await proposeAlternative(allowed()).then((response) => expect(response.status).toBe(201));
     const owner = { sub: IDS.owner, roles: [Role.OWNER] };
     const key = randomUUID();
@@ -488,7 +606,7 @@ describe('Clinic Queue HTTP authority matrix', () => {
     expect(await alternativeSnapshot(database)).toEqual(accepted);
   });
 
-  it('denies foreign-owner accept without proposal, capacity, appointment, audit or outbox effects', async () => {
+  legacyOnly('denies foreign-owner accept without proposal, capacity, appointment, audit or outbox effects', async () => {
     await proposeAlternative(allowed()).then((response) => expect(response.status).toBe(201));
     const before = await alternativeSnapshot(database);
     const response = await acceptAlternative({ sub: IDS.otherOwner, roles: [Role.OWNER] });
@@ -497,7 +615,7 @@ describe('Clinic Queue HTTP authority matrix', () => {
     expect(await alternativeSnapshot(database)).toEqual(before);
   });
 
-  it('rejects expired, stale and conflicted accepts while preserving capacity and effects', async () => {
+  legacyOnly('rejects expired, stale and conflicted accepts while preserving capacity and effects', async () => {
     await proposeAlternative(allowed()).then((response) => expect(response.status).toBe(201));
     const owner = { sub: IDS.owner, roles: [Role.OWNER] };
     let before = await alternativeSnapshot(database);
@@ -523,7 +641,7 @@ describe('Clinic Queue HTTP authority matrix', () => {
     expect(await alternativeSnapshot(database)).toEqual(before);
   });
 
-  it.each(['confirm', 'decline', 'request-notes', 'propose-alternative'] as const)('requires If-Match for %s without side effects', async (name) => {
+  it.each(queueCommands)('requires If-Match for %s without side effects', async (name) => {
     const before = await commandSnapshot(database);
     const response = name === 'confirm' ? await confirm(allowed(), randomUUID(), null)
       : name === 'decline' ? await decline(allowed(), randomUUID(), null)
@@ -534,7 +652,7 @@ describe('Clinic Queue HTTP authority matrix', () => {
     expect(await commandSnapshot(database)).toEqual(before);
   });
 
-  it.each(['confirm', 'decline', 'request-notes', 'propose-alternative'] as const)('rejects impossible future version for %s without side effects', async (name) => {
+  it.each(queueCommands)('rejects impossible future version for %s without side effects', async (name) => {
     const before = await commandSnapshot(database);
     const response = name === 'confirm' ? await confirm(allowed(), randomUUID(), 101)
       : name === 'decline' ? await decline(allowed(), randomUUID(), 101)
@@ -555,16 +673,58 @@ describe('Clinic Queue HTTP authority matrix', () => {
     expect(await commandSnapshot(database)).toEqual(before);
   });
 
-  it('replays the first request-notes result for the same key without overwriting a changed payload', async () => {
+  pilotOnly('replays a G-09 confirm fingerprint made with the original UUID spelling', async () => {
     const key = randomUUID();
-    const first = await requestNotes(allowed(), key, 1, 'First authoritative note request');
+    const holdId = '71000000-0000-4000-8000-00000000AbCd';
+    await resetFixtures(database, holdId);
+    const first = await confirm(allowed(), key, 1, holdId);
     expect(first.status).toBe(200);
-    const before = await commandSnapshot(database);
-    const replay = await requestNotes(allowed(), key, 1, 'Conflicting replacement text');
-    expect(replay.status).toBe(200);
-    expect(replay.body).toEqual(first.body);
-    expect(replay.body).toMatchObject({ requestedNote: 'First authoritative note request' });
-    expect(await commandSnapshot(database)).toEqual(before);
+    expect((await confirm(allowed(), key, 1, holdId.toLowerCase())).body).toEqual(first.body);
+    const original = createHash('sha256').update(JSON.stringify({ holdId, expectedVersion: 1 })).digest('hex');
+    await database.query('UPDATE booking_schema.idempotency_records SET request_fingerprint=$1 WHERE idempotency_key=$2', [original, key]);
+    expect((await confirm(allowed(), key, 1, holdId)).body).toEqual(first.body);
+    expect(await confirm(allowed(), key, 2, holdId)).toMatchObject({ status: 409, body: { code: 'IDEMPOTENCY_PAYLOAD_CONFLICT' } });
+  });
+
+  it.each(sharedQueueCommands)('binds %s receipts to hold, version and normalized intent, including historical keys', async (name) => {
+    const key = randomUUID();
+    const send = async (holdId: string, version = 1, text = 'Original text', commandKey = key) => {
+      const command = request(app.getHttpServer())
+        .post(`/v1/clinic/booking-holds/${holdId}/${name}`)
+        .set('Authorization', `Bearer ${await tokenFor(allowed())}`)
+        .set('Idempotency-Key', commandKey)
+        .set('If-Match', String(version))
+        .set('X-Correlation-ID', randomUUID());
+      if (name === 'confirm') return command;
+      return command.send(name === 'decline' ? { declineReason: text } : { noteRequest: text });
+    };
+    const first = await send(IDS.hold);
+    expect(first.status).toBe(200);
+    await seedRecoveryQueue(database);
+    const snapshot = async () => Promise.all([mutationSnapshot(database), mutationSnapshot(database, IDS.recoveryOlderHold)]);
+    const before = await snapshot();
+    const conflict = { status: 409, body: { code: 'IDEMPOTENCY_PAYLOAD_CONFLICT' } };
+    for (const historical of [false, true]) {
+      if (historical) {
+        const cleared = await database.query(`UPDATE booking_schema.idempotency_records SET request_fingerprint=NULL
+          WHERE idempotency_key=$1 AND request_fingerprint IS NOT NULL`, [key]);
+        expect(cleared.rowCount).toBe(1);
+      }
+      expect(await send(IDS.recoveryOlderHold)).toMatchObject(conflict);
+      expect(await send(IDS.hold, 2)).toMatchObject(conflict);
+      if (name !== 'confirm') expect(await send(IDS.hold, 1, 'Changed text')).toMatchObject(conflict);
+      const repeated = await send(IDS.hold, 1, '  Original text  ');
+      expect(repeated.status).toBe(200);
+      expect(repeated.body).toEqual(first.body);
+      expect(await snapshot()).toEqual(before);
+    }
+    const next = await send(IDS.recoveryOlderHold, 1, 'Original text', randomUUID());
+    expect(next.status).toBe(200);
+    expect(next.body.holdId).toBe(IDS.recoveryOlderHold);
+    await database.query('DELETE FROM booking_schema.outbox_events WHERE aggregate_id=$1', [IDS.hold]);
+    const missingEvidence = await snapshot();
+    expect(await send(IDS.hold)).toMatchObject(conflict);
+    expect(await snapshot()).toEqual(missingEvidence);
   });
 
   it.each(['confirm', 'decline'] as const)('rejects a different-key replay after terminal %s without duplicate effects', async (name) => {
@@ -587,10 +747,7 @@ describe('Clinic Queue HTTP authority matrix', () => {
     });
   });
 
-  it.each([
-    ['confirm-vs-decline', 'confirm', 'decline'],
-    ['request-notes-vs-propose', 'request-notes', 'propose'],
-  ] as const)('serializes %s with one winner, controlled loser and one effect set', async (_label, left, right) => {
+  it.each(commandRaces)('serializes %s with one winner, controlled loser and one effect set', async (_label, left, right) => {
     const responses = await Promise.all([
       left === 'confirm' ? confirm(allowed(), randomUUID(), 1) : requestNotes(allowed(), randomUUID(), 1),
       right === 'decline' ? decline(allowed(), randomUUID(), 1) : proposeAlternative(allowed(), randomUUID(), 1),
@@ -606,8 +763,11 @@ describe('Clinic Queue HTTP authority matrix', () => {
     expect(Number(snapshot.events)).toBe(1);
     expect(Number(snapshot.audits)).toBe(1);
     if (left === 'confirm') {
-      expect(snapshot.state).toBe(winner.body.status === 'CONFIRMED' ? 'CONFIRMED' : 'RELEASED');
-      expect(snapshot.appointments).toBe(winner.body.status === 'CONFIRMED' ? '1' : '0');
+      const confirmed = winner === responses[0];
+      const state = confirmed ? 'CONFIRMED' : 'RELEASED';
+      expectDecisionProjection(winner.body, state, 'command');
+      expect(snapshot.state).toBe(state);
+      expect(snapshot.appointments).toBe(confirmed ? '1' : '0');
       expect(snapshot.swaps).toBe('0');
       expect(snapshot.sourceHeld).toBe(0);
       expect(snapshot.alternativeHeld).toBe(0);
@@ -620,6 +780,20 @@ describe('Clinic Queue HTTP authority matrix', () => {
     }
   });
 });
+
+function expectDecisionProjection(
+  body: Record<string, unknown>,
+  state: 'CONFIRMED' | 'RELEASED',
+  response: 'command' | 'readback',
+) {
+  const status = isPilot && state === 'RELEASED' ? 'REJECTED' : state;
+  if (response === 'readback') expect(body).toMatchObject({ status, statusCode: status });
+  else if (isPilot) expect(body).toHaveProperty('status', status);
+  else expect(body).not.toHaveProperty('status');
+
+  if (isPilot) expect(body).not.toHaveProperty('state');
+  else expect(body).toHaveProperty('state', state);
+}
 
 function expectNoLeak(body: Record<string, unknown>) {
   expect(body).toHaveProperty('code');
@@ -637,7 +811,7 @@ function expectNoAlternativeLeak(body: Record<string, unknown>) {
   expect(JSON.stringify(body)).not.toMatch(/Queue pet|Queue service|alternativeSlotId|sourceSlotId/i);
 }
 
-async function mutationSnapshot(database: DatabaseService) {
+async function mutationSnapshot(database: DatabaseService, holdId = IDS.hold) {
   const result = await database.query<{
     state: string; version: number; heldCount: number; appointments: string; events: string; audits: string;
   }>(`
@@ -648,7 +822,7 @@ async function mutationSnapshot(database: DatabaseService) {
     FROM booking_schema.booking_holds hold
     JOIN clinic_schema.appointment_slots slot ON slot.id = hold.slot_id
     WHERE hold.id = $1::uuid
-  `, [IDS.hold]);
+  `, [holdId]);
   return result.rows[0];
 }
 
@@ -753,7 +927,7 @@ async function seedQueueVolume(database: DatabaseService, count: number) {
   `, [IDS.owner, count]);
 }
 
-async function resetFixtures(database: DatabaseService) {
+async function resetFixtures(database: DatabaseService, holdId = IDS.hold) {
   await database.query('TRUNCATE clinic_schema.clinics, pet_schema.pets, identity_schema.users CASCADE');
   await resetBookingPersistence(database);
   await database.query(`INSERT INTO identity_schema.users (id) SELECT unnest($1::uuid[])`, [[IDS.owner, IDS.otherOwner, IDS.allowed, IDS.revoked, IDS.noMembership, IDS.veterinarian]]);
@@ -776,5 +950,5 @@ async function resetFixtures(database: DatabaseService) {
   await database.query(`
     INSERT INTO booking_schema.booking_holds (id, slot_id, owner_id, pet_id, state, expires_at, confirmation_sla_expires_at, state_changed_at)
     VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, 'MANUAL_CONFIRM_PENDING', clock_timestamp() + interval '16 minutes', clock_timestamp() + interval '15 minutes', clock_timestamp() - interval '1 minute')
-  `, [IDS.hold, IDS.slot, IDS.owner, IDS.pet]);
+  `, [holdId, IDS.slot, IDS.owner, IDS.pet]);
 }

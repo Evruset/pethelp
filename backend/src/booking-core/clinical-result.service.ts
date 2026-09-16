@@ -1,4 +1,5 @@
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { createHash } from 'node:crypto';
 import type { PoolClient } from 'pg';
 import { JwtPayload } from '../auth/auth.types';
 import { DatabaseService } from '../database/database.service';
@@ -11,7 +12,56 @@ type AmendmentRow = { id:string;result_id:string;visit_id:string;owner_id:string
 export class ClinicalResultService {
   constructor(private readonly db:DatabaseService,private readonly access:ClinicEmployeeAccessService){}
 
-  createDraft(visitId:string,summary:string,key:string,actor:JwtPayload,correlationId:string){this.content(summary);return this.db.withTransaction(async c=>{const v=await this.visit(c,visitId,actor);const inserted=await c.query<ResultRow>(`INSERT INTO clinical_schema.visit_results(visit_id,owner_id,pet_id,clinic_id,location_id,author_id,clinical_summary,idempotency_key) VALUES($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT DO NOTHING RETURNING *`,[v.id,v.owner_id,v.pet_id,v.clinic_id,v.location_id,actor.sub,summary.trim(),key]);if(inserted.rows[0]){await this.evidence(c,'clinical.result.draft.created',inserted.rows[0].id,inserted.rows[0].version,actor.sub,correlationId);return this.view(inserted.rows[0]);}const existing=(await c.query<ResultRow&{idempotency_key:string}>('SELECT * FROM clinical_schema.visit_results WHERE visit_id=$1',[visitId])).rows[0];if(!existing)throw new ConflictException({code:'CLINICAL_RESULT_CREATE_CONFLICT'});if(existing.idempotency_key===key)return this.view(existing);throw new ConflictException({code:'CLINICAL_RESULT_ALREADY_EXISTS',currentResult:this.view(existing)});});}
+  createDraft(visitId: string, summary: string, key: string, actor: JwtPayload, correlationId: string) {
+    this.content(summary);
+    const text = summary.trim();
+    return this.db.withTransaction(async c => {
+      const v = await this.visit(c, visitId, actor);
+      const scope = `clinical.result.create-draft:${v.id}`;
+      const fingerprint = createHash('sha256').update(JSON.stringify([v.id, actor.sub.toLowerCase(), text])).digest('hex');
+      const inserted = await c.query<ResultRow>(`
+        INSERT INTO clinical_schema.visit_results(
+          visit_id,owner_id,pet_id,clinic_id,location_id,author_id,clinical_summary,idempotency_key
+        ) VALUES($1,$2,$3,$4,$5,$6,$7,$8)
+        ON CONFLICT DO NOTHING RETURNING *
+      `, [v.id, v.owner_id, v.pet_id, v.clinic_id, v.location_id, actor.sub, text, key]);
+      const created = inserted.rows[0];
+      if (created) {
+        // The Result remains authoritative after edits. Never copy the summary to the receipt.
+        await c.query(`
+          INSERT INTO booking_schema.idempotency_records
+            (scope,idempotency_key,status,response_status,response_body,request_fingerprint)
+          VALUES($1,$2,'COMPLETED',201,jsonb_build_object('id',$3::uuid),$4)
+        `, [scope, key, created.id, fingerprint]);
+        await this.evidence(c, 'clinical.result.draft.created', created.id, created.version, actor.sub, correlationId);
+        return this.view(created);
+      }
+
+      const existing = (await c.query<ResultRow & {
+        idempotency_key: string; author_id: string; request_fingerprint: string | null;
+      }>(`
+        SELECT r.*, receipt.request_fingerprint
+        FROM clinical_schema.visit_results r
+        LEFT JOIN booking_schema.idempotency_records receipt
+          ON receipt.scope=$2 AND receipt.idempotency_key=r.idempotency_key
+        WHERE r.visit_id=$1
+      `, [v.id, scope])).rows[0];
+      if (!existing) throw new ConflictException({ code: 'CLINICAL_RESULT_CREATE_CONFLICT' });
+      if (existing.idempotency_key !== key.toLowerCase()) {
+        throw new ConflictException({ code: 'CLINICAL_RESULT_ALREADY_EXISTS', currentResult: this.view(existing) });
+      }
+      // Before fingerprints, only an unedited Result still proves its original text.
+      const unedited = existing.version === (existing.status === 'DRAFT' ? 1 : 2);
+      const matches = existing.request_fingerprint === null
+        ? unedited && existing.clinical_summary === text
+        : existing.request_fingerprint === fingerprint;
+      if (!matches || existing.author_id !== actor.sub.toLowerCase()) {
+        throw new ConflictException({ code: 'IDEMPOTENCY_KEY_REUSED' });
+      }
+      return this.view(existing);
+    });
+  }
+
   readCurrent(visitId:string,actor:JwtPayload){return this.db.withTransaction(async c=>{await this.visit(c,visitId,actor);const result=(await c.query<ResultRow>('SELECT * FROM clinical_schema.visit_results WHERE visit_id=$1',[visitId])).rows[0]??null;if(!result)return{visitId,result:null,amendments:[]};const amendments=result.status==='PUBLISHED'?(await c.query<AmendmentRow>(`SELECT id,result_id,visit_id,owner_id,pet_id,clinic_id,location_id,amendment_content,created_at,published_at FROM clinical_schema.visit_result_amendments WHERE result_id=$1 AND visit_id=$2 ORDER BY created_at ASC,id ASC`,[result.id,visitId])).rows:[];return{visitId,result:this.view(result),amendments:amendments.map(a=>({amendmentId:a.id,resultId:a.result_id,content:a.amendment_content,publishedAt:a.published_at.toISOString()}))};});}
   read(visitId:string,resultId:string,actor:JwtPayload){return this.db.withTransaction(async c=>{await this.visit(c,visitId,actor);return this.view(await this.result(c,visitId,resultId,false));});}
   updateDraft(visitId:string,resultId:string,summary:string,expected:number,actor:JwtPayload,correlationId:string){this.content(summary);return this.db.withTransaction(async c=>{await this.visit(c,visitId,actor);const q=await c.query<ResultRow>(`UPDATE clinical_schema.visit_results SET clinical_summary=$3,version=version+1,updated_at=clock_timestamp() WHERE id=$1 AND visit_id=$2 AND status='DRAFT' AND version=$4 RETURNING *`,[resultId,visitId,summary.trim(),expected]);if(!q.rows[0])throw new ConflictException({code:'CLINICAL_RESULT_VERSION_OR_STATE_CONFLICT'});await this.evidence(c,'clinical.result.draft.edited',resultId,q.rows[0].version,actor.sub,correlationId);return this.view(q.rows[0]);});}

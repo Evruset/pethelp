@@ -1,11 +1,13 @@
 import { HttpStatus, Injectable } from '@nestjs/common';
+import { createHash } from 'node:crypto';
 import type { PoolClient } from 'pg';
-import { JwtPayload } from '../auth/auth.types';
+import { JwtPayload, Role } from '../auth/auth.types';
 import { DomainErrors } from '../common/domain-error';
 import { featureFlags } from '../config/feature-flags.config';
 import { DatabaseService } from '../database/database.service';
 import { TraceContext } from '../observability/trace-context.context';
 import { ClinicEmployeeAccessService } from './clinic-employee-access.service';
+import { assertHoursChangePreservesReservations, lockAssignedPhysician, lockLocationSchedule, slotBlockedBySchedule } from './schedule-policy';
 
 interface ScheduleSlotRow {
   id: string;
@@ -74,6 +76,7 @@ interface SchedulePeriodRow {
 }
 
 interface IdempotencyRow {
+  request_fingerprint: string | null;
   status: 'PROCESSING' | 'COMPLETED';
   response_status: number | null;
   response_body: Record<string, unknown> | null;
@@ -307,10 +310,35 @@ export class ClinicScheduleService {
       await this.setInteractiveTransactionLimits(client);
       await this.assertClinicLocation(client, input.employee, input.clinicId, input.locationId);
       const scope = `clinic.schedule.update-working-hours:${input.employee.sub}`;
-      const replay = await this.acquireIdempotency(client, scope, input.idempotencyKey);
+      const normalized = this.normalizeWorkingHours(input.days);
+      const clinicId = input.clinicId.toLowerCase();
+      const locationId = input.locationId.toLowerCase();
+      const fingerprint = createHash('sha256').update(JSON.stringify({ clinicId, locationId, days: normalized })).digest('hex');
+      const replay = await this.acquireIdempotency(client, scope, input.idempotencyKey, {
+        fingerprint,
+        verifyHistorical: async (body) => {
+          // Old responses contain only the seven days. Prove the location using
+          // the matching event, including the exact per-day update timestamps.
+          if (!Array.isArray(body) || body.length !== 7) return false;
+          const match = await client.query<{ location: string; clinic: string; target: string }>(`
+            SELECT e.aggregate_id AS location, lower(e.payload_json->>'clinicId') AS clinic,
+                   lower(e.payload_json->>'locationId') AS target
+            FROM booking_schema.idempotency_records r
+            JOIN booking_schema.outbox_events e ON e.created_at BETWEEN r.created_at AND r.updated_at
+            WHERE r.scope=$1 AND r.idempotency_key=$2::uuid
+              AND e.aggregate_type='clinic_location' AND e.event_type='clinic.schedule.working_hours.updated.v1'
+              AND e.payload_json->>'employeeId'=$3 AND e.payload_json->'workingHours'=r.response_body
+            LIMIT 2
+          `, [scope, input.idempotencyKey, input.employee.sub]);
+          const event = match.rows[0];
+          return match.rowCount === 1 && event.location === locationId && event.target === locationId
+            && event.clinic === clinicId && JSON.stringify(this.normalizeWorkingHours(body)) === JSON.stringify(normalized);
+        },
+      });
       if (replay) return replay as unknown as ClinicWorkingHoursDay[];
 
-      const normalized = this.normalizeWorkingHours(input.days);
+      await lockLocationSchedule(client, input.locationId);
+      await assertHoursChangePreservesReservations(client, input.locationId, null, normalized);
       for (const day of normalized) {
         await client.query(`
           INSERT INTO clinic_schema.location_working_hours (
@@ -329,7 +357,7 @@ export class ClinicScheduleService {
       }
 
       const result = await this.readWorkingHours(client, input.locationId);
-      await this.writeOutbox(client, 'clinic.schedule.working_hours.updated.v1', input.correlationId, input.locationId, 1, {
+      await this.writeOutbox(client, 'clinic.schedule.working_hours.updated.v1', input.correlationId, input.locationId, await this.nextLocationEventVersion(client, input.locationId), {
         clinicId: input.clinicId,
         locationId: input.locationId,
         employeeId: input.employee.sub,
@@ -342,7 +370,7 @@ export class ClinicScheduleService {
       }, 'clinic_location');
       await this.completeIdempotency(client, scope, input.idempotencyKey, result, HttpStatus.OK);
       return result;
-    });
+    }, { isolationLevel: 'READ COMMITTED' });
   }
 
   async createService(input: {
@@ -581,6 +609,7 @@ export class ClinicScheduleService {
             display_name = $3,
             role = $4,
             active = $5,
+            employee_id = CASE WHEN $4 = 'VETERINARIAN' AND $5 THEN employee_id ELSE NULL END,
             version = version + 1,
             updated_at = clock_timestamp()
         WHERE id = $1::uuid
@@ -741,8 +770,9 @@ export class ClinicScheduleService {
       const replay = await this.acquireIdempotency(client, scope, input.idempotencyKey);
       if (replay) return replay as unknown as ClinicSchedulePeriodItem;
 
+      const resourceId = input.periodType === 'VACATION' ? null : input.resourceId ?? null;
       if (input.staffId) await this.assertStaffBelongsToLocation(client, input.staffId, input.locationId);
-      if (input.resourceId) await this.assertResourceBelongsToLocation(client, input.resourceId, input.locationId);
+      if (resourceId) await this.assertResourceBelongsToLocation(client, resourceId, input.locationId);
       const serverNow = await this.dbNow(client);
       if (new Date(input.startsAt) <= serverNow || new Date(input.endsAt) <= new Date(input.startsAt)) {
         throw DomainErrors.slotUnavailable();
@@ -752,12 +782,13 @@ export class ClinicScheduleService {
       }
 
       if (input.periodType !== 'EMERGENCY_DUTY') {
+        await lockLocationSchedule(client, input.locationId);
         await this.closeSlotsForBlockingPeriod(client, {
           locationId: input.locationId,
           startsAt: input.startsAt,
           endsAt: input.endsAt,
           staffId: input.staffId ?? null,
-          resourceId: input.resourceId ?? null,
+          resourceId,
         });
       }
 
@@ -774,7 +805,7 @@ export class ClinicScheduleService {
         input.startsAt,
         input.endsAt,
         input.staffId ?? null,
-        input.resourceId ?? null,
+        resourceId,
         input.reason?.trim() ? input.reason.trim().slice(0, 500) : null,
         input.employee.sub,
       ]);
@@ -792,7 +823,7 @@ export class ClinicScheduleService {
       }, 'schedule_period');
       await this.completeIdempotency(client, scope, input.idempotencyKey, period, HttpStatus.CREATED);
       return period;
-    });
+    }, { isolationLevel: 'READ COMMITTED' });
   }
 
   async cancelPeriod(input: {
@@ -882,6 +913,7 @@ export class ClinicScheduleService {
       const replay = await this.acquireIdempotency(client, scope, input.idempotencyKey);
       if (replay) return replay as unknown as ClinicScheduleImportResult;
 
+      await lockLocationSchedule(client, input.locationId);
       const serverNow = await this.dbNow(client);
       const imported: ClinicScheduleSlot[] = [];
       for (const slotInput of input.slots) {
@@ -891,6 +923,7 @@ export class ClinicScheduleService {
         if (new Date(slotInput.startsAt) <= serverNow || new Date(slotInput.endsAt) <= new Date(slotInput.startsAt)) {
           throw DomainErrors.slotUnavailable();
         }
+        await this.assertSlotCanOpen(client, { ...slotInput, locationId: input.locationId, employee: input.employee });
         const inserted = await client.query<{ id: string }>(`
           INSERT INTO clinic_schema.appointment_slots (
             clinic_location_id, service_id, staff_id, resource_id, starts_at, ends_at, capacity,
@@ -914,7 +947,7 @@ export class ClinicScheduleService {
       }
 
       const result: ClinicScheduleImportResult = { imported: imported.length, slots: imported };
-      await this.writeOutbox(client, 'clinic.schedule.import.completed.v1', input.correlationId, input.locationId, 1, {
+      await this.writeOutbox(client, 'clinic.schedule.import.completed.v1', input.correlationId, input.locationId, await this.nextLocationEventVersion(client, input.locationId), {
         clinicId: input.clinicId,
         locationId: input.locationId,
         imported: result.imported,
@@ -929,7 +962,7 @@ export class ClinicScheduleService {
       }, 'clinic_location');
       await this.completeIdempotency(client, scope, input.idempotencyKey, result, HttpStatus.CREATED);
       return result;
-    });
+    }, { isolationLevel: 'READ COMMITTED' });
   }
 
   async createManualSlot(input: {
@@ -959,6 +992,8 @@ export class ClinicScheduleService {
       if (new Date(input.startsAt) <= serverNow || new Date(input.endsAt) <= new Date(input.startsAt)) {
         throw DomainErrors.slotUnavailable();
       }
+      await lockLocationSchedule(client, input.locationId);
+      await this.assertSlotCanOpen(client, input);
 
       const inserted = await client.query<ScheduleSlotRow>(`
         INSERT INTO clinic_schema.appointment_slots (
@@ -1001,7 +1036,63 @@ export class ClinicScheduleService {
       });
       await this.completeIdempotency(client, scope, input.idempotencyKey, slot, HttpStatus.CREATED);
       return slot;
-    });
+    }, { isolationLevel: 'READ COMMITTED' });
+  }
+
+  async reopenSlot(input: {
+    clinicId: string;
+    locationId: string;
+    slotId: string;
+    employee: JwtPayload;
+    idempotencyKey: string;
+    correlationId: string;
+    expectedVersion: number;
+  }): Promise<ClinicScheduleSlot> {
+    return this.database.withTransaction(async (client) => {
+      await this.setInteractiveTransactionLimits(client);
+      await this.assertClinicLocation(client, input.employee, input.clinicId, input.locationId);
+      await this.assertScheduleAdministrator(client, input.employee, input.locationId);
+      const scope = `clinic.schedule.reopen-slot:${input.slotId}:${input.employee.sub}`;
+      const replay = await this.acquireIdempotency(client, scope, input.idempotencyKey);
+      if (replay) return replay as unknown as ClinicScheduleSlot;
+
+      await lockLocationSchedule(client, input.locationId);
+      const locked = await client.query<{ id: string }>(`
+        SELECT id FROM clinic_schema.appointment_slots
+        WHERE id = $1::uuid AND clinic_location_id = $2::uuid FOR UPDATE NOWAIT
+      `, [input.slotId, input.locationId]).catch((error: { code?: string }) => {
+        if (error.code === '55P03') throw DomainErrors.slotLockedRetry();
+        throw error;
+      });
+      if (!locked.rows[0]) throw DomainErrors.slotNotFound();
+      const row = await this.reloadSlot(client, input.slotId);
+      if (row.version !== input.expectedVersion) throw DomainErrors.slotVersionStale();
+      const now = await this.dbNow(client);
+      if (row.state !== 'CLOSED' || row.starts_at <= now) throw DomainErrors.invalidTransition();
+      if (row.held_count > 0 || row.booked_count > 0) throw DomainErrors.slotHasActiveBookings();
+      if (!row.service_id) throw DomainErrors.slotUnavailable();
+      await this.assertServiceBelongsToLocation(client, row.service_id, input.locationId);
+      if (row.staff_id) await this.assertStaffBelongsToLocation(client, row.staff_id, input.locationId);
+      if (row.resource_id) await this.assertResourceBelongsToLocation(client, row.resource_id, input.locationId);
+      await lockAssignedPhysician(client, row.staff_id);
+      const eligibility = await client.query<{ blocked: boolean }>(`
+        SELECT ${slotBlockedBySchedule('slot')} AS blocked
+        FROM clinic_schema.appointment_slots slot WHERE slot.id = $1::uuid
+      `, [input.slotId]);
+      if (eligibility.rows[0].blocked) throw DomainErrors.slotUnavailable();
+      await client.query(`
+        UPDATE clinic_schema.appointment_slots
+        SET state = 'OPEN', status = 'AVAILABLE', version = version + 1,
+            updated_at = clock_timestamp(), last_freshness_sync = clock_timestamp()
+        WHERE id = $1::uuid
+      `, [input.slotId]);
+      const slot = this.toSlot(await this.reloadSlot(client, input.slotId), now);
+      const payload = { slotId: slot.id, clinicId: input.clinicId, locationId: input.locationId, employeeId: input.employee.sub };
+      await this.writeOutbox(client, 'clinic.schedule.slot.reopened.v1', input.correlationId, slot.id, slot.version, payload);
+      await this.writeAudit(client, 'CLINIC_EMPLOYEE', input.employee.sub, 'clinic.schedule.slot.reopened', slot.id, input.correlationId, payload);
+      await this.completeIdempotency(client, scope, input.idempotencyKey, slot, HttpStatus.OK);
+      return slot;
+    }, { isolationLevel: 'READ COMMITTED' });
   }
 
   async blackoutSlot(input: {
@@ -1091,8 +1182,8 @@ export class ClinicScheduleService {
       const replay = await this.acquireIdempotency(client, scope, input.idempotencyKey);
       if (replay) return replay as unknown as ClinicScheduleSlot;
 
-      const current = await client.query<ScheduleSlotRow>(`
-        SELECT s.id, s.service_id, service.display_name AS service_name,
+      const current = await client.query<ScheduleSlotRow & { doctor_id: string | null }>(`
+        SELECT s.id, s.doctor_id, s.service_id, service.display_name AS service_name,
                s.staff_id, staff.display_name AS staff_name,
                s.resource_id, resource.display_name AS resource_name,
                s.starts_at, s.ends_at, s.capacity, s.booked_count, s.held_count,
@@ -1110,6 +1201,7 @@ export class ClinicScheduleService {
       if (row.version !== input.expectedVersion) throw DomainErrors.slotVersionStale();
       if (row.held_count > 0 || row.booked_count > 0) throw DomainErrors.slotHasActiveBookings();
       if (row.state !== 'OPEN') throw DomainErrors.invalidTransition();
+      if ((row.staff_id || row.resource_id || row.doctor_id) && input.capacity !== 1) throw DomainErrors.slotUnavailable();
 
       const updated = await client.query<ScheduleSlotRow>(`
         UPDATE clinic_schema.appointment_slots
@@ -1267,6 +1359,44 @@ export class ClinicScheduleService {
     if (active.rows[0]) throw DomainErrors.resourceHasActiveBookings();
   }
 
+  private async assertScheduleAdministrator(client: PoolClient, employee: JwtPayload, locationId: string): Promise<void> {
+    const admin = await client.query(`
+      SELECT 1 FROM clinic_schema.employee_location_memberships
+      WHERE employee_id = $1::uuid AND clinic_location_id = $2::uuid
+        AND active AND revoked_at IS NULL AND role = 'CLINIC_ADMIN' FOR SHARE
+    `, [employee.sub, locationId]);
+    if (!employee.roles.includes(Role.CLINIC_ADMIN) || !admin.rowCount) throw DomainErrors.clinicScopeMismatch();
+  }
+
+  private async assertSlotCanOpen(client: PoolClient, input: {
+    locationId: string;
+    serviceId: string;
+    staffId?: string | null;
+    resourceId?: string | null;
+    startsAt: string;
+    endsAt: string;
+    capacity: number;
+    employee: JwtPayload;
+  }): Promise<void> {
+    await lockAssignedPhysician(client, input.staffId);
+    const result = await client.query<{ blocked: boolean; replaces_closed_slot: boolean }>(`
+      SELECT ${slotBlockedBySchedule('candidate')} AS blocked,
+        EXISTS (
+          SELECT 1 FROM clinic_schema.appointment_slots previous
+          WHERE previous.clinic_location_id = candidate.clinic_location_id
+            AND previous.service_id = candidate.service_id AND previous.state = 'CLOSED'
+            AND previous.starts_at = candidate.starts_at AND previous.ends_at = candidate.ends_at
+            AND previous.staff_id IS NOT DISTINCT FROM candidate.staff_id
+            AND previous.resource_id IS NOT DISTINCT FROM candidate.resource_id
+        ) AS replaces_closed_slot
+      FROM (SELECT NULL::uuid AS id, NULL::uuid AS doctor_id, $1::uuid AS clinic_location_id, $2::uuid AS service_id,
+        $3::uuid AS staff_id, $4::uuid AS resource_id, $5::timestamptz AS starts_at,
+        $6::timestamptz AS ends_at, $7::integer AS capacity) candidate
+    `, [input.locationId, input.serviceId, input.staffId ?? null, input.resourceId ?? null, input.startsAt, input.endsAt, input.capacity]);
+    if (result.rows[0].blocked) throw DomainErrors.slotUnavailable();
+    if (result.rows[0].replaces_closed_slot) await this.assertScheduleAdministrator(client, input.employee, input.locationId);
+  }
+
   private async closeSlotsForBlockingPeriod(client: PoolClient, input: {
     locationId: string;
     startsAt: string;
@@ -1274,19 +1404,27 @@ export class ClinicScheduleService {
     staffId: string | null;
     resourceId: string | null;
   }): Promise<void> {
-    const active = await client.query<{ id: string }>(`
-      SELECT id
-      FROM clinic_schema.appointment_slots
-      WHERE clinic_location_id = $1::uuid
-        AND starts_at < $3::timestamptz
-        AND ends_at > $2::timestamptz
-        AND ($4::uuid IS NULL OR staff_id = $4::uuid)
-        AND ($5::uuid IS NULL OR resource_id = $5::uuid)
-        AND (held_count > 0 OR booked_count > 0)
-      LIMIT 1
-      FOR SHARE
-    `, [input.locationId, input.startsAt, input.endsAt, input.staffId, input.resourceId]);
-    if (active.rows[0]) throw DomainErrors.schedulePeriodHasActiveBookings();
+    const parameters = [input.locationId, input.startsAt, input.endsAt, input.staffId, input.resourceId];
+    const active = await client.query<{ has_active_bookings: boolean }>(`
+      WITH overlapping AS MATERIALIZED (
+        SELECT held_count, booked_count
+        FROM clinic_schema.appointment_slots
+        WHERE clinic_location_id = $1::uuid
+          AND starts_at < $3::timestamptz
+          AND ends_at > $2::timestamptz
+          AND ($4::uuid IS NULL OR staff_id = $4::uuid)
+          AND ($5::uuid IS NULL OR resource_id = $5::uuid)
+          AND (state = 'OPEN' OR held_count > 0 OR booked_count > 0)
+        ORDER BY id
+        FOR NO KEY UPDATE NOWAIT
+      )
+      SELECT count(*) FILTER (WHERE held_count > 0 OR booked_count > 0) > 0 AS has_active_bookings
+      FROM overlapping
+    `, parameters).catch((error: { code?: string }) => {
+      if (error.code === '55P03' || error.code === '57014') throw DomainErrors.slotLockedRetry();
+      throw error;
+    });
+    if (active.rows[0].has_active_bookings) throw DomainErrors.schedulePeriodHasActiveBookings();
 
     await client.query(`
       UPDATE clinic_schema.appointment_slots
@@ -1303,7 +1441,7 @@ export class ClinicScheduleService {
         AND state = 'OPEN'
         AND held_count = 0
         AND booked_count = 0
-    `, [input.locationId, input.startsAt, input.endsAt, input.staffId, input.resourceId]);
+    `, parameters);
   }
 
   private async reloadPeriod(client: PoolClient, periodId: string): Promise<ClinicSchedulePeriodItem> {
@@ -1344,7 +1482,7 @@ export class ClinicScheduleService {
   }
 
   private normalizeWorkingHours(days: Array<{ weekday: number; opensAt: string | null; closesAt: string | null; active: boolean }>): Array<{ weekday: number; opensAt: string | null; closesAt: string | null; active: boolean }> {
-    if (days.length !== 7) throw DomainErrors.slotUnavailable();
+    if (days.length !== 7 || new Set(days.map((day) => day.weekday)).size !== 7) throw DomainErrors.slotUnavailable();
     return days.map((day) => {
       if (!Number.isInteger(day.weekday) || day.weekday < 0 || day.weekday > 6) throw DomainErrors.slotUnavailable();
       if (!day.active) return { weekday: day.weekday, opensAt: null, closesAt: null, active: false };
@@ -1473,22 +1611,29 @@ export class ClinicScheduleService {
     await client.query("SET LOCAL statement_timeout = '250ms'");
   }
 
-  private async acquireIdempotency(client: PoolClient, scope: string, key: string): Promise<Record<string, unknown> | undefined> {
+  private async acquireIdempotency(client: PoolClient, scope: string, key: string, intent?: {
+    fingerprint: string;
+    verifyHistorical: (body: Record<string, unknown>) => Promise<boolean>;
+  }): Promise<Record<string, unknown> | undefined> {
     const inserted = await client.query(`
-      INSERT INTO booking_schema.idempotency_records (scope, idempotency_key, status)
-      VALUES ($1, $2::uuid, 'PROCESSING') ON CONFLICT (scope, idempotency_key) DO NOTHING
+      INSERT INTO booking_schema.idempotency_records (scope, idempotency_key, status, request_fingerprint)
+      VALUES ($1, $2::uuid, 'PROCESSING', $3) ON CONFLICT (scope, idempotency_key) DO NOTHING
       RETURNING id
-    `, [scope, key]);
+    `, [scope, key, intent?.fingerprint ?? null]);
     if (inserted.rows[0]) return undefined;
     const existing = await client.query<IdempotencyRow>(`
-      SELECT status, response_status, response_body
+      SELECT status, response_status, response_body, request_fingerprint
       FROM booking_schema.idempotency_records
       WHERE scope = $1 AND idempotency_key = $2::uuid
       FOR UPDATE
     `, [scope, key]);
     if (!existing.rows[0]) throw DomainErrors.bookingUnavailable();
     if (existing.rows[0].status !== 'COMPLETED' || !existing.rows[0].response_body) throw DomainErrors.idempotencyInProgress();
-    return existing.rows[0].response_body;
+    const { request_fingerprint, response_body } = existing.rows[0];
+    if (intent && (request_fingerprint === null
+      ? !await intent.verifyHistorical(response_body)
+      : request_fingerprint !== intent.fingerprint)) throw DomainErrors.idempotencyPayloadConflict();
+    return response_body;
   }
 
   private async completeIdempotency(client: PoolClient, scope: string, key: string, body: unknown, status: number): Promise<void> {
@@ -1497,6 +1642,16 @@ export class ClinicScheduleService {
       SET status = 'COMPLETED', response_status = $3, response_body = $4::jsonb, updated_at = clock_timestamp()
       WHERE scope = $1 AND idempotency_key = $2::uuid
     `, [scope, key, status, JSON.stringify(body)]);
+  }
+
+  // Hours and import commands already hold the same transaction-scoped location lock.
+  private async nextLocationEventVersion(client: PoolClient, locationId: string): Promise<number> {
+    const result = await client.query<{ version: number }>(`
+      SELECT COALESCE(MAX(aggregate_version), 0) + 1 AS version
+      FROM booking_schema.outbox_events
+      WHERE aggregate_type = 'clinic_location' AND aggregate_id = $1::uuid
+    `, [locationId]);
+    return result.rows[0].version;
   }
 
   private async writeOutbox(client: PoolClient, eventType: string, correlationId: string, aggregateId: string, aggregateVersion: number, payload: Record<string, unknown>, aggregateType = 'appointment_slot'): Promise<void> {

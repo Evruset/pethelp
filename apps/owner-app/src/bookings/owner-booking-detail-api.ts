@@ -10,6 +10,7 @@ const instant = (value: unknown): value is string => text(value) && Number.isFin
 
 export type OwnerBookingDetail = Readonly<{
   holdId: string;
+  state?: string;
   bucket: typeof BUCKETS[number];
   version: number;
   startsAt: string;

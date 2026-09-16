@@ -27,6 +27,7 @@ describe('W7-A6 immutable Amendment idempotent replay (real PostgreSQL HTTP)',()
     const before=(await db.query(`SELECT id::text,result_id::text,visit_id::text,owner_id::text,pet_id::text,clinic_id::text,location_id::text,author_id::text,amendment_content,idempotency_key::text,created_at,published_at FROM clinical_schema.visit_result_amendments WHERE id=$1`,[amendmentId])).rows[0];
 
     const replay=await amend(key);expect(replay.status).toBe(201);expect(replay.body).toEqual(first.body);
+    expect((await amend(key, '  Authoritative correction  ')).body).toEqual(first.body);
     const after=(await db.query(`SELECT id::text,result_id::text,visit_id::text,owner_id::text,pet_id::text,clinic_id::text,location_id::text,author_id::text,amendment_content,idempotency_key::text,created_at,published_at FROM clinical_schema.visit_result_amendments WHERE id=$1`,[amendmentId])).rows[0];
     expect(after).toEqual(before);
     expect((await db.query(`SELECT count(*)::int count FROM clinical_schema.visit_result_amendments WHERE result_id=$1 AND idempotency_key=$2`,[I.result,key])).rows[0].count).toBe(1);
@@ -34,7 +35,7 @@ describe('W7-A6 immutable Amendment idempotent replay (real PostgreSQL HTTP)',()
     expect((await db.query(`SELECT count(*)::int count FROM audit_schema.audit_log WHERE action='clinical.result.amendment.published' AND aggregate_id=$1`,[amendmentId])).rows[0].count).toBe(1);
     expect((await db.query(`SELECT count(*)::int count FROM booking_schema.outbox_events WHERE event_type='clinical.result.amendment.published' AND aggregate_id=$1`,[amendmentId])).rows[0].count).toBe(1);
 
-    const conflicting=await amend(key,'Conflicting correction');expect(conflicting.status).toBe(409);expect((await db.query(`SELECT amendment_content FROM clinical_schema.visit_result_amendments WHERE id=$1`,[amendmentId])).rows[0].amendment_content).toBe('Authoritative correction');
+    const conflicting=await amend(key,'Conflicting correction');expect(conflicting.status).toBe(409);expect(conflicting.body.code).toBe('IDEMPOTENCY_KEY_REUSED');expect((await db.query(`SELECT amendment_content FROM clinical_schema.visit_result_amendments WHERE id=$1`,[amendmentId])).rows[0].amendment_content).toBe('Authoritative correction');
   });
 });
 

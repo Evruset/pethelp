@@ -34,6 +34,10 @@ function digest(code: string): string {
 }
 function safeReturnPath(value: unknown, profile: DemoProfile): string {
   const session = { token: '', userId: profile.employeeId, roles: profile.tokenRoles, clinicIds: profile.clinicIds, locationIds: profile.locationIds };
+  // Resolve the demo shortcut only within the selected administrator's own branch.
+  if (value === 'staff-scheduling' && profile.tokenRoles.includes('CLINIC_ADMIN')) {
+    return `/clinics/${profile.clinicIds[0]}/locations/${profile.locationIds[0]}/staff-scheduling`;
+  }
   const canonical = startPath(session);
   return typeof value === 'string' && value === canonical ? value : canonical;
 }
@@ -146,10 +150,13 @@ export async function GET(): Promise<NextResponse> {
   if (!isDevLocalSessionEnabled()) return NextResponse.json({ code: 'NOT_FOUND' }, { status: 404 });
   const html = `<!doctype html><html><head><meta charset="utf-8"><meta name="referrer" content="no-referrer"><title>VetHelp local session</title></head><body><p id="status">Проверка локальной сессии…</p><script>
   (async()=>{try{
-    const profile=new URLSearchParams(location.hash.slice(1)).get('profile'); history.replaceState(null,'',location.pathname);
+    const params=new URLSearchParams(location.hash.slice(1));
+    const profile=params.get('profile');
+    const returnPath=params.get('section')==='staff-scheduling'?'staff-scheduling':undefined;
+    history.replaceState(null,'',location.pathname);
     if(!profile)throw new Error('INVALID_PROFILE');
     const options=(body)=>({method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
-    const issued=await fetch(location.pathname,options({action:'issue',profileKey:profile})); const a=await issued.json();
+    const issued=await fetch(location.pathname,options({action:'issue',profileKey:profile,returnPath})); const a=await issued.json();
     if(!issued.ok)throw new Error(a.code);
     const exchanged=await fetch(location.pathname,options({action:'exchange',code:a.code})); const b=await exchanged.json();
     if(!exchanged.ok)throw new Error(b.code);

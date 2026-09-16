@@ -25,6 +25,14 @@ describe('V50 owner booking hold/status (real PostgreSQL)', () => {
 
   afterAll(async () => database.onModuleDestroy());
 
+  it('caps a short-notice pilot request at the start of the slot',async()=>{
+    if(process.env.MVP_SCOPE_PROFILE!=='PILOT_V1')return;
+    const f=await seedFixture(database,2);
+    const slot=await database.query<{starts_at:Date}>("UPDATE clinic_schema.appointment_slots SET starts_at=now()+interval '5 minutes', ends_at=now()+interval '35 minutes' WHERE id=$1 RETURNING starts_at",[f.slotId]);
+    const response=await creation.createLocalHold(command(f,f.owners[0],f.pets[0],randomUUID()));
+    expect(response.expiresAt).toBe(slot.rows[0].starts_at.toISOString());
+  });
+
   it('binds idempotency to the canonical payload and returns an owner-safe snapshot', async () => {
     const fixture = await seedFixture(database, 2);
     const key = randomUUID();
@@ -242,8 +250,8 @@ describe('V50 owner booking hold/status (real PostgreSQL)', () => {
         WHERE h.id=$1 GROUP BY h.id,s.capacity,s.booked_count,s.held_count
       `, [created.holdId]);
       expect(invariant.rows[0].active).toBe('0');
-      expect(invariant.rows[0].released).toBeGreaterThanOrEqual(0);
-      expect(Number(invariant.rows[0].expired_effects)).toBeLessThanOrEqual(1);
+      expect(invariant.rows[0].released).toBe(1);
+      expect(invariant.rows[0].expired_effects).toBe('1');
     }
 
     const fixture = await seedFixture(database, 2);

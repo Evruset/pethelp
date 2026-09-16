@@ -13,6 +13,7 @@ const homeNavigation: ClinicShellNavigationItem = { label: 'Главная', sho
 const receptionNavigation: readonly ClinicShellNavigationItem[] = [
   { label: 'Очередь', shortLabel: 'Очередь', href: 'queue', ariaLabel: 'Открыть очередь записей', capability: 'booking.queue.read', icon: 'О' },
   { label: 'Расписание', shortLabel: 'Слоты', href: 'schedule', ariaLabel: 'Открыть расписание', capability: 'schedule.read', icon: 'Р' },
+  { label: 'Свободные даты', shortLabel: 'Даты', href: 'staff-scheduling', ariaLabel: 'Свободные даты', capability: 'schedule.read', icon: 'Д' },
   { label: 'Пациенты', shortLabel: 'Пациенты', href: 'patients', ariaLabel: 'Открыть реестр пациентов', capability: 'patient.admin.read', icon: 'П' },
   { label: 'Качество', shortLabel: 'Качество', href: 'quality', ariaLabel: 'Открыть панель качества', capability: 'quality.read', icon: 'К' },
 ] as const;
@@ -54,6 +55,7 @@ export function resolveClinicShellNavigation(
   if (workspaceHomeEnabled && workspaceCapabilities.some(hasCapability)) permitted.set('', homeNavigation);
   for (const item of candidates) {
     if (pilot && item.href === 'quality') continue;
+    if (item.href === 'staff-scheduling' && !roles.includes('CLINIC_ADMIN')) continue;
     if (item.href === 'patients' && !patientsEnabled) continue;
     if (hasCapability(item.capability) && !permitted.has(item.href)) {
       permitted.set(item.href, item);

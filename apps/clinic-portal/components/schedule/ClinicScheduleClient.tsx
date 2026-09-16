@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useCallback, useMemo, useState } from 'react';
 import type { ClinicSchedule, ClinicSchedulePeriod, ClinicScheduleResource, ClinicScheduleService, ClinicScheduleSlot, ClinicScheduleStaff, ClinicWorkingHoursDay } from '@/lib/api/clinic-schedule';
 import { useBookingCoordinator } from './useBookingCoordinator';
@@ -9,6 +10,7 @@ type Props = {
   locationId: string;
   initialSchedule: ClinicSchedule;
   canCompleteAppointments: boolean;
+  canAdministerSchedule: boolean;
 };
 
 type ServiceForm = {
@@ -45,7 +47,7 @@ type PeriodForm = {
 
 type SlotActionState = {
   slotId: string;
-  kind: 'blackout' | 'capacity';
+  kind: 'blackout' | 'capacity' | 'reopen';
   retryAttempt: number;
 };
 
@@ -204,7 +206,7 @@ function csvCell(value: string | number | null | undefined): string {
   return `"${text.replace(/"/g, '""')}"`;
 }
 
-export function ClinicScheduleClient({ clinicId, locationId, initialSchedule, canCompleteAppointments }: Props) {
+export function ClinicScheduleClient({ clinicId, locationId, initialSchedule, canCompleteAppointments, canAdministerSchedule }: Props) {
   const bookingCoordinator = useBookingCoordinator();
   const [schedule, setSchedule] = useState(initialSchedule);
   const [notice, setNotice] = useState<string | null>(null);
@@ -388,7 +390,7 @@ export function ClinicScheduleClient({ clinicId, locationId, initialSchedule, ca
           startsAt: new Date(newPeriod.startsAt).toISOString(),
           endsAt: new Date(newPeriod.endsAt).toISOString(),
           staffId: newPeriod.staffId || null,
-          resourceId: newPeriod.resourceId || null,
+          resourceId: newPeriod.periodType === 'VACATION' ? null : newPeriod.resourceId || null,
           reason: newPeriod.reason || null,
         }),
       });
@@ -715,11 +717,14 @@ export function ClinicScheduleClient({ clinicId, locationId, initialSchedule, ca
           resourceId: resourceId || null,
           startsAt: new Date(startsAt).toISOString(),
           endsAt: new Date(endsAt).toISOString(),
-          capacity,
+          capacity: staffId || resourceId ? 1 : capacity,
         }),
       });
       if (!response.ok) {
-        setNotice('Не удалось создать окно. Проверьте время, услугу и доступ.');
+        const payload = await response.json().catch(() => null) as { code?: string } | null;
+        setNotice(payload?.code === 'SLOT_UNAVAILABLE'
+          ? 'Не удалось создать окно. Проверьте рабочие часы, блокирующие периоды и пересечения.'
+          : 'Не удалось создать окно. Проверьте время, услугу и доступ.');
         return;
       }
       setNotice('Ручное окно создано и зафиксировано в audit.');
@@ -771,8 +776,51 @@ export function ClinicScheduleClient({ clinicId, locationId, initialSchedule, ca
     }
   }, [busy, clinicId, locationId, postSlotWithRetry, refresh]);
 
+  const reopen = useCallback(async (slot: ClinicScheduleSlot) => {
+    if (busy || !canAdministerSchedule) return;
+    setBusy(true);
+    setNotice(null);
+    try {
+      const result = await postSlotWithRetry(
+        slot,
+        'reopen',
+        `/api/clinic/${clinicId}/locations/${locationId}/schedule/slots/${slot.id}/reopen`,
+        {},
+      );
+      if (result.ok) {
+        bookingCoordinator.releaseSlot(slot.id);
+        setSelectedSlotId(slot.id);
+        setNotice('Окно опубликовано.');
+        await refresh().catch(() => setNotice('Окно опубликовано. Обновите расписание.'));
+        return;
+      }
+      if (result.status < 500) bookingCoordinator.releaseSlot(slot.id);
+      if (result.exhaustedRetry) {
+        setNotice('Расписание изменяется. Повторите публикацию немного позже.');
+        return;
+      }
+      if (result.status === 409 && result.code === 'SLOT_VERSION_STALE') {
+        setNotice('Окно уже изменилось. Проверьте расписание и повторите действие.');
+        await refresh();
+        return;
+      }
+      setNotice(result.status === 409 || result.status === 422
+        ? 'Окно нельзя опубликовать. Проверьте рабочие часы, блокирующие периоды и пересечения.'
+        : 'Не удалось опубликовать окно.');
+    } catch {
+      setNotice('Связь с VetHelp прервалась. Обновите расписание перед повторной попыткой.');
+    } finally {
+      setBusy(false);
+      setSlotAction(null);
+    }
+  }, [bookingCoordinator, busy, canAdministerSchedule, clinicId, locationId, postSlotWithRetry, refresh]);
+
   const updateCapacity = useCallback(async (slot: ClinicScheduleSlot, nextCapacity: number) => {
     if (busy) return;
+    if ((slot.staff || slot.resource) && nextCapacity !== 1) {
+      setNotice('Окно с назначенным сотрудником или ресурсом вмещает одну запись.');
+      return;
+    }
     if (!Number.isInteger(nextCapacity) || nextCapacity < 1 || nextCapacity > 50) {
       setNotice('Capacity должна быть целым числом от 1 до 50.');
       return;
@@ -874,7 +922,10 @@ export function ClinicScheduleClient({ clinicId, locationId, initialSchedule, ca
         }),
       });
       if (!response.ok) {
-        setNotice('Не удалось сохранить рабочие часы.');
+        const payload = await response.json().catch(() => null) as { code?: string } | null;
+        setNotice(payload?.code === 'SCHEDULE_PERIOD_HAS_ACTIVE_BOOKINGS'
+          ? 'Изменение рабочих часов затрагивает активное удержание или запись.'
+          : 'Не удалось сохранить рабочие часы.');
         return;
       }
       setNotice('Рабочие часы обновлены и зафиксированы в audit.');
@@ -896,6 +947,7 @@ export function ClinicScheduleClient({ clinicId, locationId, initialSchedule, ca
             <p className="mt-2 text-sm text-slate-600">Ручные окна и blackout проходят через backend, audit и outbox. Окна с удержаниями не закрываются локально.</p>
           </div>
           <div className="flex flex-wrap gap-2">
+            {canAdministerSchedule ? <Link href={`/clinics/${clinicId}/locations/${locationId}/staff-scheduling`} className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-blue-700 hover:bg-slate-50">Свободные даты</Link> : null}
             <button type="button" onClick={() => void exportJson()} className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50">JSON</button>
             <button type="button" onClick={() => void exportCsv()} className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50">CSV</button>
             <button type="button" onClick={() => void refresh()} className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50">Обновить</button>
@@ -908,7 +960,7 @@ export function ClinicScheduleClient({ clinicId, locationId, initialSchedule, ca
           <div className="flex items-center justify-between gap-3">
             <div>
               <h2 className="text-lg font-semibold text-slate-950">Рабочие часы</h2>
-              <p className="mt-1 text-sm text-slate-600">Недельный график хранится на backend и используется как source metadata для ручного расписания.</p>
+              <p className="mt-1 text-sm text-slate-600">Окна записи должны помещаться в настроенные часы филиала.</p>
             </div>
             <button type="button" disabled={busy} onClick={() => void saveWorkingHours()} className="rounded-lg bg-blue-700 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-800 disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-600">
               {busy ? 'Сохраняем...' : 'Сохранить'}
@@ -918,7 +970,9 @@ export function ClinicScheduleClient({ clinicId, locationId, initialSchedule, ca
             {workingHours.map((day) => (
               <div key={day.weekday} className="rounded-xl border border-slate-200 bg-slate-50 p-3">
                 <label className="flex items-center gap-2 text-sm font-semibold text-slate-900">
-                  <input type="checkbox" checked={day.active} onChange={(event) => updateWorkingHour(day.weekday, { active: event.target.checked })} />
+                  <input type="checkbox" checked={day.active} onChange={(event) => updateWorkingHour(day.weekday, event.target.checked
+                    ? { active: true, opensAt: day.opensAt ?? '09:00', closesAt: day.closesAt ?? '18:00' }
+                    : { active: false })} />
                   {WEEKDAYS[day.weekday]}
                 </label>
                 <input type="time" disabled={!day.active} value={day.opensAt ?? '09:00'} onChange={(event) => updateWorkingHour(day.weekday, { opensAt: event.target.value })} className="mt-3 w-full rounded-lg border border-slate-300 px-2 py-1 text-sm disabled:bg-slate-100" />
@@ -1092,7 +1146,7 @@ export function ClinicScheduleClient({ clinicId, locationId, initialSchedule, ca
                 <option value="">Любой специалист</option>
                 {activeStaff.map((staff) => <option key={staff.id} value={staff.id}>{staff.displayName}</option>)}
               </select>
-              <select value={newPeriod.resourceId} onChange={(event) => setNewPeriod((current) => ({ ...current, resourceId: event.target.value }))} className="rounded-lg border border-slate-300 px-3 py-2 text-sm">
+              <select value={newPeriod.periodType === 'VACATION' ? '' : newPeriod.resourceId} disabled={newPeriod.periodType === 'VACATION'} onChange={(event) => setNewPeriod((current) => ({ ...current, resourceId: event.target.value }))} className="rounded-lg border border-slate-300 px-3 py-2 text-sm disabled:bg-slate-100">
                 <option value="">Любой ресурс</option>
                 {activeResources.map((resource) => <option key={resource.id} value={resource.id}>{resource.displayName}</option>)}
               </select>
@@ -1163,7 +1217,7 @@ export function ClinicScheduleClient({ clinicId, locationId, initialSchedule, ca
             </label>
             <label>
               <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">Capacity</span>
-              <input type="number" min={1} max={50} value={capacity} onChange={(event) => setCapacity(Number(event.target.value))} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+              <input type="number" min={1} max={50} value={staffId || resourceId ? 1 : capacity} disabled={Boolean(staffId || resourceId)} onChange={(event) => setCapacity(Number(event.target.value))} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm disabled:bg-slate-100" />
             </label>
           </div>
           {activeServices.length === 0 ? <p className="mt-3 text-sm text-amber-700">Сначала добавьте или включите услугу.</p> : null}
@@ -1231,7 +1285,7 @@ export function ClinicScheduleClient({ clinicId, locationId, initialSchedule, ca
                           <button
                             type="button"
                             disabled={busy || slot.state === 'CLOSED' || slot.heldCount > 0 || slot.bookedCount > 0}
-                            onClick={() => setCapacityDialog({ slot, value: String(slot.capacity) })}
+                            onClick={() => setCapacityDialog({ slot, value: slot.staff || slot.resource ? '1' : String(slot.capacity) })}
                             className="vh-schedule-slot-action w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700 disabled:cursor-not-allowed disabled:border-slate-200 disabled:bg-slate-100 disabled:text-slate-400"
                           >
                             Capacity
@@ -1244,6 +1298,11 @@ export function ClinicScheduleClient({ clinicId, locationId, initialSchedule, ca
                           >
                             Blackout
                           </button>
+                          {canAdministerSchedule && slot.state === 'CLOSED' && Date.parse(slot.startsAt) > Date.parse(schedule.serverNow) ? (
+                            <button type="button" disabled={busy || slot.heldCount > 0 || slot.bookedCount > 0} onClick={() => void reopen(slot)} className="vh-schedule-slot-action w-full rounded-lg border border-blue-200 bg-white px-3 py-2 text-sm font-semibold text-blue-700 hover:bg-blue-50 disabled:cursor-not-allowed disabled:opacity-60">
+                              Опубликовать окно
+                            </button>
+                          ) : null}
                           {canCompleteAppointments ? (
                             <button
                               type="button"

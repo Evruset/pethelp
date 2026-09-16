@@ -7,6 +7,7 @@ import request from 'supertest';
 import { Role } from '../src/auth/auth.types';
 import { BookingErrorFilter } from '../src/common/booking-error.filter';
 import { config } from '../src/config';
+import { mvpScope } from '../src/config/mvp-scope.config';
 import { DatabaseService } from '../src/database/database.service';
 import { NestRoot } from '../src/nest-root-full';
 
@@ -27,6 +28,17 @@ describe('W7-A4 Visit completion evidence HTTP contract (real PostgreSQL)', () =
   const token=(sub:string,roles:Role[],clinicIds:string[],locationIds:string[])=>jwt.signAsync({sub,roles,clinicIds,locationIds},{secret:config.jwtSecret,issuer:config.jwtIssuer,audience:config.jwtAudience,algorithm:'HS256'});
   const complete=async(holdId:string,sub=I.vet,roles=[Role.CLINIC_VETERINARIAN],clinics=[I.clinic],locations=[I.location])=>request(app.getHttpServer()).post(`/v1/clinic/booking-holds/${holdId}/complete`).set('Authorization',`Bearer ${await token(sub,roles,clinics,locations)}`).set('X-Correlation-ID',randomUUID()).send({summary:'Bounded clinical summary without sensitive event payload'});
 
+  it('rejects completion before the scheduled start without creating a visit',async()=>{
+    await db.query("UPDATE clinic_schema.appointment_slots SET starts_at=now()+interval '1 day', ends_at=now()+interval '25 hours' WHERE id=$1",[I.slot]);
+    try {
+      expect((await complete(I.hold)).status).toBe(422);
+      expect((await db.query('SELECT 1 FROM clinical_schema.visits WHERE appointment_id=$1',[I.appointment])).rows).toHaveLength(0);
+      expect((await db.query('SELECT status FROM booking_schema.appointments WHERE id=$1',[I.appointment])).rows[0]).toMatchObject({status:'CONFIRMED'});
+    } finally {
+      await db.query("UPDATE clinic_schema.appointment_slots SET starts_at=now()-interval '1 hour', ends_at=now() WHERE id=$1",[I.slot]);
+    }
+  });
+
   it('commits exactly one visit-keyed clinical audit/outbox pair across replay and rejects failed/foreign attempts without evidence',async()=>{
     const first=await complete(I.hold);expect(first.status).toBe(200);expect(first.body.visitId).toMatch(/^[0-9a-f-]{36}$/i);
     const visitId=first.body.visitId;
@@ -42,7 +54,11 @@ describe('W7-A4 Visit completion evidence HTTP contract (real PostgreSQL)', () =
     const event=(await db.query<{payload_json:Record<string,unknown>}>(`SELECT payload_json FROM booking_schema.outbox_events WHERE event_type='clinical.visit.completed' AND aggregate_id=$1`,[visitId])).rows[0];
     expect(event.payload_json).toEqual(expect.objectContaining({visitId,appointmentId:I.appointment,bookingHoldId:I.hold,clinicId:I.clinic,locationId:I.location,completedAt:expect.any(String)}));
     expect(JSON.stringify(event.payload_json)).not.toContain('Bounded clinical summary');
-    expect((await db.query(`SELECT count(*)::int count FROM booking_schema.outbox_events WHERE event_type='notification.push.summary_ready.v1' AND aggregate_id=$1`,[I.hold])).rows[0].count).toBe(1);
+    const legacyPush = await db.query<{ count: number }>(`
+      SELECT count(*)::int AS count FROM booking_schema.outbox_events
+      WHERE event_type = 'notification.push.summary_ready.v1' AND aggregate_id = $1
+    `, [I.hold]);
+    expect(legacyPush.rows[0].count).toBe(mvpScope.pilot ? 0 : 1);
 
     const invalid=await complete(I.invalidHold);expect(invalid.status).toBe(422);
     const foreign=await complete(I.hold,I.foreignVet,[Role.CLINIC_VETERINARIAN],[I.foreignClinic],[I.foreignLocation]);expect(foreign.status).toBe(403);

@@ -58,7 +58,7 @@ export default async function ClinicSchedulePage({ params }: PageProps) {
 
   try {
     const schedule = await getClinicSchedule(session, clinicId, locationId, from, to);
-    return <ClinicScheduleClient clinicId={clinicId} locationId={locationId} initialSchedule={schedule} canCompleteAppointments={canCompleteAppointments} />;
+    return <ClinicScheduleClient clinicId={clinicId} locationId={locationId} initialSchedule={schedule} canCompleteAppointments={canCompleteAppointments} canAdministerSchedule={session.roles.includes('CLINIC_ADMIN')} />;
   } catch (error) {
     if (error instanceof ClinicScheduleBackendError && error.status === 403) {
       return <AccessDenied />;

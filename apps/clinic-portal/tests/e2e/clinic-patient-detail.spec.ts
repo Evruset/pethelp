@@ -110,6 +110,22 @@ test.beforeEach(async ({ context }) => {
   await addSession(context, [locationId, otherLocationId]);
 });
 
+test('rollout matrix checks patient read and both local profile writes', async ({ page }) => {
+  const enabled = rolloutEnabled && mutationsEnabled;
+  expect((await page.request.get(bff(patientId))).status()).toBe(rolloutEnabled ? 200 : 404);
+  for (const authorized of [false, true]) {
+    writeAuthority = authorized;
+    for (const reference of [false, true]) {
+      const response = await page.request.patch(`${bff(patientId)}/local-profile${reference ? '/reference' : ''}`, {
+        headers: { 'If-Match': '"0"', 'Idempotency-Key': crypto.randomUUID() },
+        data: reference ? { administrativeReference: 'REF-11' } : { alias: 'Барни' },
+      });
+      expect(response.status()).toBe(!enabled ? 404 : authorized ? 200 : 403);
+    }
+    expect(patchCalls).toHaveLength(enabled && authorized ? 2 : 0);
+  }
+});
+
 test('default-off detail page and BFF are absent', async ({ page }) => {
   test.skip(rolloutEnabled, 'rollback-only check');
   await page.goto(route(patientId));

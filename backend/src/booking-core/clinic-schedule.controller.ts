@@ -1,5 +1,5 @@
 import { BadRequestException, Body, Controller, Get, Headers, HttpCode, HttpStatus, Param, Post, Query, UseGuards } from '@nestjs/common';
-import { ApiBearerAuth, ApiConflictResponse, ApiCreatedResponse, ApiForbiddenResponse, ApiHeader, ApiOkResponse, ApiOperation, ApiTags, ApiUnauthorizedResponse } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiConflictResponse, ApiCreatedResponse, ApiForbiddenResponse, ApiHeader, ApiOkResponse, ApiOperation, ApiTags, ApiUnauthorizedResponse, ApiUnprocessableEntityResponse } from '@nestjs/swagger';
 import { randomUUID } from 'node:crypto';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
@@ -285,6 +285,8 @@ export class ClinicScheduleController {
   @ApiHeader({ name: 'X-Correlation-ID', required: false, schema: { type: 'string', format: 'uuid' } })
   @ApiCreatedResponse({ description: 'Manual slot created and audited.' })
   @ApiForbiddenResponse({ description: 'Clinic/location scope mismatch.' })
+  @ApiConflictResponse({ description: 'SLOT_LOCKED_RETRY.' })
+  @ApiUnprocessableEntityResponse({ description: 'SLOT_UNAVAILABLE when the slot violates working hours, a blocking period or assignment capacity.' })
   async createManualSlot(
     @Param('clinicId') clinicId: string,
     @Param('locationId') locationId: string,
@@ -512,7 +514,7 @@ export class ClinicScheduleController {
   @ApiHeader({ name: 'Idempotency-Key', required: true, schema: { type: 'string', format: 'uuid' } })
   @ApiHeader({ name: 'X-Correlation-ID', required: false, schema: { type: 'string', format: 'uuid' } })
   @ApiCreatedResponse({ description: 'Schedule period created and audited. Blocking periods close empty overlapping slots.' })
-  @ApiConflictResponse({ description: 'SCHEDULE_PERIOD_HAS_ACTIVE_BOOKINGS.' })
+  @ApiConflictResponse({ description: 'SCHEDULE_PERIOD_HAS_ACTIVE_BOOKINGS or SLOT_LOCKED_RETRY.' })
   @ApiForbiddenResponse({ description: 'Clinic/location scope mismatch.' })
   async createPeriod(
     @Param('clinicId') clinicId: string,
@@ -575,6 +577,8 @@ export class ClinicScheduleController {
   @ApiHeader({ name: 'X-Correlation-ID', required: false, schema: { type: 'string', format: 'uuid' } })
   @ApiCreatedResponse({ description: 'Manual slots imported and audited.' })
   @ApiForbiddenResponse({ description: 'Clinic/location scope mismatch.' })
+  @ApiConflictResponse({ description: 'SLOT_LOCKED_RETRY.' })
+  @ApiUnprocessableEntityResponse({ description: 'SLOT_UNAVAILABLE when a slot violates the schedule. The import is atomic.' })
   async importManualSlots(
     @Param('clinicId') clinicId: string,
     @Param('locationId') locationId: string,
@@ -603,6 +607,8 @@ export class ClinicScheduleController {
   @ApiHeader({ name: 'X-Correlation-ID', required: false, schema: { type: 'string', format: 'uuid' } })
   @ApiOkResponse({ description: 'Working hours updated and audited.' })
   @ApiForbiddenResponse({ description: 'Clinic/location scope mismatch.' })
+  @ApiConflictResponse({ description: 'IDEMPOTENCY_PAYLOAD_CONFLICT, SCHEDULE_PERIOD_HAS_ACTIVE_BOOKINGS or SLOT_LOCKED_RETRY.' })
+  @ApiUnprocessableEntityResponse({ description: 'Invalid weekly schedule.' })
   async updateWorkingHours(
     @Param('clinicId') clinicId: string,
     @Param('locationId') locationId: string,
@@ -618,6 +624,38 @@ export class ClinicScheduleController {
       idempotencyKey: requiredUuid(idempotencyKey, 'Idempotency-Key'),
       correlationId: isUuid(correlationHeader) ? correlationHeader : randomUUID(),
       days: workingHoursOrThrow(body.days),
+    });
+  }
+
+  @Post('clinic/:clinicId/locations/:locationId/schedule/slots/:slotId/reopen')
+  @HttpCode(HttpStatus.OK)
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles(Role.CLINIC_ADMIN)
+  @ApiBearerAuth(SWAGGER_BEARER_AUTH)
+  @ApiOperation({ summary: 'Reopen a closed appointment slot as an administrator' })
+  @ApiHeader({ name: 'Idempotency-Key', required: true, schema: { type: 'string', format: 'uuid' } })
+  @ApiHeader({ name: 'If-Match', required: true, schema: { type: 'string', example: '1' } })
+  @ApiOkResponse({ description: 'Slot reopened and audited.' })
+  @ApiForbiddenResponse({ description: 'An active administrator membership in this location is required.' })
+  @ApiConflictResponse({ description: 'SLOT_LOCKED_RETRY, SLOT_VERSION_STALE or SLOT_HAS_ACTIVE_BOOKINGS.' })
+  @ApiUnprocessableEntityResponse({ description: 'SLOT_UNAVAILABLE or INVALID_STATE_TRANSITION.' })
+  async reopenSlot(
+    @Param('clinicId') clinicId: string,
+    @Param('locationId') locationId: string,
+    @Param('slotId') slotId: string,
+    @CurrentUser() employee: JwtPayload,
+    @Headers('idempotency-key') idempotencyKey?: string,
+    @Headers('if-match') ifMatch?: string,
+    @Headers('x-correlation-id') correlationHeader?: string,
+  ) {
+    return this.schedule.reopenSlot({
+      clinicId: idOrThrow(clinicId),
+      locationId: idOrThrow(locationId),
+      slotId: idOrThrow(slotId),
+      employee,
+      idempotencyKey: requiredUuid(idempotencyKey, 'Idempotency-Key'),
+      correlationId: isUuid(correlationHeader) ? correlationHeader : randomUUID(),
+      expectedVersion: requiredVersion(ifMatch, 'If-Match'),
     });
   }
 

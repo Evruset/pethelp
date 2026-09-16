@@ -5,6 +5,7 @@ import { mkdir, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { ReadStream } from 'node:fs';
 import type { PoolClient } from 'pg';
+import { mvpScope } from '../config/mvp-scope.config';
 import { DatabaseService } from '../database/database.service';
 import { config } from '../config';
 import { DomainException } from '../common/domain-error';
@@ -452,7 +453,11 @@ export class OwnerPetService {
   }
 
   async diary(owner: JwtPayload, petId: string, limit: number, offset: number): Promise<OwnerPetDiaryPage> {
-    if (!await this.read(owner, petId)) {
+    // Archived pets retain their history. Ownership does not require loading the full profile.
+    const owned = await this.database.query(`
+      SELECT 1 FROM pet_schema.pets WHERE id = $1::uuid AND owner_id = $2::uuid
+    `, [petId, owner.sub]);
+    if (!owned.rows[0]) {
       throw new NotFoundException({ code: 'OWNER_PET_NOT_FOUND', message: 'Pet was not found.' });
     }
     const result = await this.database.query<{
@@ -504,6 +509,7 @@ export class OwnerPetService {
       )
       SELECT diary.*, count(*) OVER ()::text AS total_count
       FROM diary
+      ${mvpScope.pilot ? "WHERE entry_type IN ('VISIT', 'RESULT', 'RESULT_AMENDMENT')" : ''}
       ORDER BY occurred_at DESC, type_rank ASC, source_id ASC
       LIMIT $3::integer OFFSET $4::integer
     `, [owner.sub, petId, limit, offset]);

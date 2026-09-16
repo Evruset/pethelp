@@ -2,6 +2,7 @@ import { HttpStatus, Injectable } from '@nestjs/common';
 import type { PoolClient } from 'pg';
 import { JwtPayload } from '../auth/auth.types';
 import { DomainErrors, DomainException } from '../common/domain-error';
+import { mvpScope } from '../config/mvp-scope.config';
 import { DatabaseService } from '../database/database.service';
 import { TraceContext } from '../observability/trace-context.context';
 import { CompleteAppointmentResult } from './booking.types';
@@ -61,12 +62,15 @@ export class ClinicPortalService {
   ): Promise<ManualConfirmationSlaResult> {
     const result = await client.query<{ id: string; confirmation_sla_expires_at: Date }>(`
       UPDATE booking_schema.booking_holds
-      SET confirmation_sla_expires_at = clock_timestamp() + interval '15 minutes',
+      SET confirmation_sla_expires_at = CASE WHEN $2::boolean THEN LEAST(
+            confirmation_sla_expires_at, clock_timestamp() + interval '15 minutes',
+            (SELECT starts_at FROM clinic_schema.appointment_slots WHERE id=booking_holds.slot_id)
+          ) ELSE clock_timestamp() + interval '15 minutes' END,
           updated_at = clock_timestamp()
       WHERE id = $1::uuid
         AND state = 'MANUAL_CONFIRM_PENDING'
       RETURNING id, confirmation_sla_expires_at
-    `, [holdId]);
+    `, [holdId,mvpScope.pilot]);
 
     if (!result.rows[0]) throw DomainErrors.invalidTransition();
     return {
@@ -98,18 +102,19 @@ export class ClinicPortalService {
         clinic_location_id: string;
         clinic_id: string;
         appointment_id: string;
+        appointment_status: string;
         clinical_summary: string | null;
       }>(`
         SELECT
           h.id, h.slot_id, h.owner_id, h.pet_id, h.state, h.version,
           h.clinical_summary, s.clinic_location_id, location.clinic_id,
-          appointment.id AS appointment_id
+          appointment.id AS appointment_id, appointment.status AS appointment_status
         FROM booking_schema.booking_holds h
         JOIN clinic_schema.appointment_slots s ON s.id = h.slot_id
         JOIN clinic_schema.clinic_locations location ON location.id = s.clinic_location_id
         JOIN booking_schema.appointments appointment ON appointment.hold_id = h.id
         WHERE h.id = $1::uuid
-        FOR UPDATE OF h, s
+        FOR UPDATE OF h, s, appointment
       `, [input.holdId]);
       const hold = locked.rows[0];
       if (!hold) throw DomainErrors.holdNotFound();
@@ -160,7 +165,14 @@ export class ClinicPortalService {
           clinicalSummary: hold.clinical_summary ?? clinicalSummary,
         };
       }
-      if (hold.state !== 'CONFIRMED') throw DomainErrors.invalidTransition();
+      if (hold.state !== 'CONFIRMED' || hold.appointment_status !== 'CONFIRMED') throw DomainErrors.invalidTransition();
+
+      // Evaluate on PostgreSQL after acquiring the locks. Replays already returned above.
+      const started = await client.query(`
+        SELECT 1 FROM clinic_schema.appointment_slots
+        WHERE id=$1 AND starts_at <= clock_timestamp()
+      `, [hold.slot_id]);
+      if (!started.rowCount) throw DomainErrors.invalidTransition();
 
       const updated = await client.query<{ version: number }>(`
         UPDATE booking_schema.booking_holds
@@ -192,20 +204,22 @@ export class ClinicPortalService {
         correlationId: input.correlationId,
       });
 
-      await this.writeOutbox(
-        client,
-        'notification.push.summary_ready.v1',
-        input.correlationId,
-        hold.id,
-        updated.rows[0].version,
-        {
-          holdId: hold.id,
-          slotId: hold.slot_id,
-          ownerId: hold.owner_id,
-          petId: hold.pet_id,
-          clinicLocationId: hold.clinic_location_id,
-        },
-      );
+      if (!mvpScope.pilot) {
+        await this.writeOutbox(
+          client,
+          'notification.push.summary_ready.v1',
+          input.correlationId,
+          hold.id,
+          updated.rows[0].version,
+          {
+            holdId: hold.id,
+            slotId: hold.slot_id,
+            ownerId: hold.owner_id,
+            petId: hold.pet_id,
+            clinicLocationId: hold.clinic_location_id,
+          },
+        );
+      }
       await client.query(`
         INSERT INTO audit_schema.audit_log (
           actor_type, actor_id, action, aggregate_type,

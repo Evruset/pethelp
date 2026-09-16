@@ -14,7 +14,7 @@ export type BookingResult = Readonly<{
   confirmationMode: 'MANUAL';
   nextAction: 'READ_STATUS';
 }>;
-export const BOOKING_STATUSES = ['PENDING_CONFIRMATION', 'CONFIRMED', 'REJECTED', 'CANCELLED', 'EXPIRED'] as const;
+export const BOOKING_STATUSES = ['PENDING_CONFIRMATION', 'CONFIRMED', 'REJECTED', 'CANCELLED', 'EXPIRED', 'NO_SHOW', 'COMPLETED'] as const;
 export type BookingStatus = typeof BOOKING_STATUSES[number];
 type NamedSummary = Readonly<{ id: string; name: string }>;
 export type BookingHoldSnapshot = Readonly<{

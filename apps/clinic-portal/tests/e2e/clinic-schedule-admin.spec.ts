@@ -15,7 +15,7 @@ const periodId = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
 const newServiceId = '99999999-9999-4999-8999-999999999999';
 const newStaffId = '10101010-1010-4010-8010-101010101010';
 const newResourceId = '20202020-2020-4020-8020-202020202020';
-const mockBackendPort = 3212;
+const mockBackendPort = Number(process.env.CLINIC_PORTAL_MOCK_PORT ?? 3212);
 const jwtSecret = 'clinic-e2e-secret-at-least-32-bytes';
 const uuidPattern = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
@@ -242,17 +242,19 @@ test('creates a manual slot with selected staff and resource', async ({ page, co
     await form.getByLabel('Ресурс').selectOption(resourceId);
     await form.getByLabel('Начало').fill('2026-06-30T10:00');
     await form.getByLabel('Конец').fill('2026-06-30T10:30');
-    await form.getByLabel('Capacity').fill('2');
+    await expect(form.getByLabel('Capacity')).toBeDisabled();
+    await expect(form.getByLabel('Capacity')).toHaveValue('1');
   });
   await uiStep(page, testInfo, 'Создать ручное окно и проверить readback', async () => {
     await form.getByRole('button', { name: 'Создать окно' }).click();
     await expect(page.getByRole('status')).toContainText('Ручное окно создано и зафиксировано в audit.');
-    const row = page.getByRole('row').filter({ hasText: '2 записей · 0 holds · cap 2' });
+    const row = page.getByTestId('schedule-slot-cccccccc-cccc-4ccc-8ccc-cccccccccccc');
+    await expect(row).toContainText('0 записей · 0 holds · cap 1');
     await expect(row).toContainText('Доктор Айболит');
     await expect(row).toContainText('Кабинет 1');
   });
 
-  expectRequest('POST', `${prefix()}/manual-slots`, expect.objectContaining({ serviceId, staffId, resourceId, capacity: 2 }), 'idempotent');
+  expectRequest('POST', `${prefix()}/manual-slots`, expect.objectContaining({ serviceId, staffId, resourceId, capacity: 1 }), 'idempotent');
 });
 
 test('validates invalid JSON before schedule import request', async ({ page, context, baseURL }, testInfo) => {
@@ -313,6 +315,7 @@ test('saves working-hours metadata through BFF', async ({ page, context, baseURL
 });
 
 test('updates free slot capacity, handles stale conflict and blocks booked slot actions', async ({ page, context, baseURL }, testInfo) => {
+  schedule.slots = schedule.slots.map((slot: any) => slot.id === freeSlotId ? { ...slot, staff: null, resource: null } : slot);
   await addAdminSession(context, baseURL);
   await uiStep(page, testInfo, 'Открыть расписание со свободным и занятым окном', () => page.goto(route()));
 
@@ -342,6 +345,20 @@ test('updates free slot capacity, handles stale conflict and blocks booked slot 
   });
 
   expectRequest('POST', `${prefix()}/slots/${freeSlotId}/capacity`, expect.objectContaining({ capacity: 4 }), 'versioned');
+});
+
+test('publishes a closed slot explicitly through the admin schedule', async ({ page, context, baseURL }) => {
+  await addAdminSession(context, baseURL);
+  schedule.slots = schedule.slots.map((slot: any) => slot.id === freeSlotId ? { ...slot, state: 'CLOSED', version: 2 } : slot);
+  await page.goto(route());
+  const row = page.getByTestId(`schedule-slot-${freeSlotId}`);
+  await row.getByRole('button', { name: 'Опубликовать окно' }).click();
+  await expect(page.getByRole('status')).toContainText('Окно опубликовано.');
+  await expect(row.getByRole('button', { name: 'Опубликовать окно' })).toHaveCount(0);
+  const command = requests.find((request) => request.method === 'POST' && request.path === `${prefix()}/slots/${freeSlotId}/reopen`);
+  expect(command?.ifMatch).toBe('2');
+  expect(command?.idempotencyKey).toMatch(uuidPattern);
+  expect(command?.correlationId).toMatch(uuidPattern);
 });
 
 test('creates blackout for a free slot and refreshes after stale conflict', async ({ page, context, baseURL }, testInfo) => {
@@ -506,6 +523,10 @@ function handleBackendRequest(request: IncomingMessage, response: ServerResponse
       if (path === `${prefix()}/import`) return handleImport(response, body);
       if (path === `${prefix()}/slots/${freeSlotId}/capacity`) return handleCapacity(response, body);
       if (path === `${prefix()}/slots/${freeSlotId}/blackout`) return handleBlackout(response);
+      if (path === `${prefix()}/slots/${freeSlotId}/reopen`) {
+        schedule.slots = schedule.slots.map((slot: any) => slot.id === freeSlotId ? { ...slot, state: 'OPEN', version: slot.version + 1 } : slot);
+        return sendJson(response, 200, { id: freeSlotId });
+      }
       if (path === `${prefix()}/periods`) return handleCreatePeriod(response, body);
       if (path === `${prefix()}/periods/${periodId}/cancel`) return handleCancelPeriod(response);
 
@@ -618,7 +639,6 @@ function handleManualSlot(response: ServerResponse, body: unknown): void {
     startsAt: '2026-06-30T10:00:00.000Z',
     endsAt: '2026-06-30T10:30:00.000Z',
     capacity: slot.capacity ?? 1,
-    bookedCount: 2,
     staff: schedule.staff.find((staff: any) => staff.id === slot.staffId) ?? null,
     resource: schedule.resources.find((resource: any) => resource.id === slot.resourceId) ?? null,
   });
@@ -642,6 +662,8 @@ function handleImport(response: ServerResponse, body: unknown): void {
     startsAt: '2026-07-01T10:00:00.000Z',
     endsAt: '2026-07-01T10:30:00.000Z',
     capacity: payload.slots?.[0]?.capacity ?? 1,
+    staff: null,
+    resource: null,
   });
   sendJson(response, 200, { imported: payload.slots?.length ?? 0 });
 }

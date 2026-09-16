@@ -6,6 +6,7 @@ import { DomainErrors, DomainException } from '../common/domain-error';
 import { DatabaseService } from '../database/database.service';
 import { TraceContext } from '../observability/trace-context.context';
 import { ClinicEmployeeAccessService } from './clinic-employee-access.service';
+import { isSlotBlockedBySchedule } from './schedule-policy';
 
 interface AlternativeHold {
   id: string;
@@ -115,6 +116,7 @@ export class AlternativeSlotService {
       if (newSlot.state !== 'OPEN' || newSlot.status === 'BOOKED' || newSlot.starts_at <= now || newSlot.capacity - newSlot.booked_count - newSlot.held_count <= 0) {
         throw DomainErrors.slotAlreadyTaken();
       }
+      if (await isSlotBlockedBySchedule(client, newSlot.id)) throw DomainErrors.slotAlreadyTaken();
 
       if (hold.alternative_slot_id) await this.releaseSlotCounter(client, hold.alternative_slot_id);
       await this.replacePendingSwapGroup(client, hold.id);
@@ -155,7 +157,7 @@ export class AlternativeSlotService {
       await this.writeAudit(client, 'CLINIC_EMPLOYEE', employeeContext.sub, 'BOOKING_ALTERNATIVE_PROPOSED', hold.id, correlationId, { swapGroupId: swap.id, sourceSlotId: hold.slot_id, alternativeSlotId: newSlotId });
       await this.completeIdempotency(client, scope, command.idempotencyKey, result, HttpStatus.CREATED);
       return result;
-    });
+    }, { isolationLevel: 'READ COMMITTED' });
   }
 
   async acceptAlternativeSlot(holdId: string, ownerId: string, command: CommandFence): Promise<AcceptedAlternativeSlot> {

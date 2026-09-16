@@ -299,7 +299,7 @@ export class ClinicPatientsRegistryService {
       )
       SELECT v.pet_id::text AS patient_id,p.name AS display_name,p.species,p.breed,p.sex,
         lp.administrative_reference,
-        p.birth_date,aa.first_seen_at,v.last_qualified_at AS last_seen_at,
+        to_char(p.birth_date, 'YYYY-MM-DD') AS birth_date,aa.first_seen_at,v.last_qualified_at AS last_seen_at,
         aa.last_visit_at,aa.next_appointment_at
       FROM visible v
       JOIN pet_schema.pets p ON p.id=v.pet_id

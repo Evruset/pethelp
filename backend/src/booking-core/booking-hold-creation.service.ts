@@ -8,6 +8,7 @@ import { DatabaseService } from '../database/database.service';
 import { TraceContext } from '../observability/trace-context.context';
 import { canTransition } from './booking-state-machine';
 import { BookingRepository } from './booking.repository';
+import { isSlotBlockedBySchedule } from './schedule-policy';
 import { CreateHoldResult, HoldRow, HoldState, RequestCancellationResult, projectMvpBookingStatus } from './booking.types';
 
 interface IdempotencyRow {
@@ -125,6 +126,7 @@ export class BookingHoldCreationService {
         if (clinic.rows[0].clinic_status !== 'ACTIVE' || clinic.rows[0].location_status !== 'ACTIVE') {
           throw DomainErrors.slotUnavailable();
         }
+        if (await isSlotBlockedBySchedule(client, slot.id)) throw DomainErrors.slotUnavailable();
 
         const service = await client.query<{ active: boolean; clinic_location_id: string; supported_species: string[] | null }>(`
           SELECT active, clinic_location_id::text, supported_species
@@ -183,7 +185,7 @@ export class BookingHoldCreationService {
               ELSE clock_timestamp() + ($5::text || ' minutes')::interval
             END,
             CASE
-              WHEN $4 = 'MANUAL_CONFIRM_PENDING' THEN clock_timestamp() + interval '15 minutes'
+              WHEN $4 = 'MANUAL_CONFIRM_PENDING' THEN LEAST(clock_timestamp() + interval '15 minutes', $6::timestamptz)
               ELSE NULL
             END
           )
@@ -191,7 +193,7 @@ export class BookingHoldCreationService {
             id, slot_id, owner_id, pet_id, state, expires_at,
             confirmation_sla_expires_at, alternative_slot_id, alternative_expires_at,
             state_changed_at, version, created_at
-        `, [input.slotId, input.ownerId, input.petId, initialState, config.holdTtlMinutes]);
+        `, [input.slotId, input.ownerId, input.petId, initialState, config.holdTtlMinutes, slot.starts_at]);
 
         const acquired = await client.query<{ version: number }>(`
           UPDATE clinic_schema.appointment_slots
@@ -315,7 +317,7 @@ export class BookingHoldCreationService {
         );
 
         return result;
-      });
+      }, { isolationLevel: 'READ COMMITTED' });
     } catch (error) {
       throw this.mapPgError(error);
     }

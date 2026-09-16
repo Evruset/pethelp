@@ -5,7 +5,7 @@ import type { HoldAuditTrail, ManualConfirmationQueue, ManualConfirmationQueueIt
 import { BookingHold, BookingHoldParseError, BookingHoldState, parseBookingHold } from '@/lib/api/booking-hold';
 import { AlternativeSlotDrawer } from './AlternativeSlotDrawer';
 
-type Props = { clinicId: string; locationId: string; initialQueue: ManualConfirmationQueue; canInspectHold: boolean; canReplayHold: boolean };
+type Props = { clinicId: string; locationId: string; initialQueue: ManualConfirmationQueue; canInspectHold: boolean; canReplayHold: boolean; canProposeAlternative: boolean };
 type RowState = 'idle' | 'confirming' | 'declining' | 'requestingNotes' | 'fenced';
 
 const SLA_CRITICAL_MS = 180000;
@@ -24,6 +24,7 @@ function timestampMs(value: unknown): number | null {
 }
 
 const dt = (value: string) => new Intl.DateTimeFormat('ru-RU', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }).format(new Date(value));
+const visitDate = (value: string) => new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'long' }).format(new Date(value));
 const tm = (value: string) => new Intl.DateTimeFormat('ru-RU', { hour: '2-digit', minute: '2-digit' }).format(new Date(value));
 const species = (value: string) => SPECIES_LABELS[value.toLowerCase()] ?? value;
 const auditAction = (value: string): string => ({
@@ -73,7 +74,7 @@ function isQueuePayload(payload: unknown, clinicId: string, locationId: string):
   });
 }
 
-export function ClinicQueueClientV2({ clinicId, locationId, initialQueue, canInspectHold, canReplayHold }: Props) {
+export function ClinicQueueClientV2({ clinicId, locationId, initialQueue, canInspectHold, canReplayHold, canProposeAlternative }: Props) {
   const [queue, setQueue] = useState(initialQueue);
   const [offsetMs, setOffsetMs] = useState(() => Date.parse(initialQueue.serverNow) - Date.now());
   const [now, setNow] = useState(Date.now());
@@ -332,7 +333,7 @@ export function ClinicQueueClientV2({ clinicId, locationId, initialQueue, canIns
         commandKeys.current.delete(mapKey);
         setRowState((state) => ({ ...state, [holdId]: 'idle' }));
         setNotesItem(null);
-        setNotice('Запрос уточнений отправлен владельцу. Очередь обновлена.');
+        setNotice('Вопрос сохранён. Свяжитесь с владельцем самостоятельно до истечения срока заявки.');
         await refresh(true, true);
         return;
       }
@@ -353,52 +354,58 @@ export function ClinicQueueClientV2({ clinicId, locationId, initialQueue, canIns
       setNotice('Не удалось запросить уточнения.');
     } catch {
       setRowState((state) => ({ ...state, [holdId]: 'idle' }));
-      setNotice('Нет связи с VetHelp. Запрос уточнений не отправлен.');
+      setNotice('Ответ не получен. Проверьте историю заявки перед повтором.');
     }
   }, [refresh, rowState]);
 
   const serverNowMs = now + offsetMs;
-  const firstSlaMs = queue.items.length > 0 ? timestampMs(queue.items[0].confirmationSlaExpiresAt) : null;
-  const firstActionableIndex = firstSlaMs !== null && firstSlaMs > serverNowMs ? 0 : -1;
+  const deadlines = queue.items.map(item => timestampMs(item.confirmationSlaExpiresAt));
+  const overdue = deadlines.filter(deadline => deadline !== null && deadline <= serverNowMs).length;
+  const urgent = deadlines.filter(deadline => deadline !== null && deadline > serverNowMs && deadline - serverNowMs <= SLA_CRITICAL_MS).length;
+  const waiting = queue.items.filter(item => item.latestAudit?.action === 'booking.notes.requested').length;
+  const firstActionableIndex = queue.items.findIndex((item, index) =>
+    item.latestAudit?.action !== 'booking.notes.requested' && (deadlines[index] ?? Infinity) > serverNowMs);
+  const canDecideAt = (index: number) => (deadlines[index] ?? 0) > serverNowMs &&
+    (firstActionableIndex === index || queue.items[index].latestAudit?.action === 'booking.notes.requested');
 
   return (
-    <main className="min-h-screen px-4 py-6 sm:px-8 lg:px-12">
-      <section className="mx-auto max-w-7xl">
-        <header className="flex flex-col gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:flex-row sm:items-start sm:justify-between">
-          <div>
-            <p className="text-sm font-semibold text-blue-700">VetHelp</p>
-            <h1 className="mt-1 text-2xl font-semibold tracking-tight text-slate-950">Очередь подтверждения</h1>
-            <p className="mt-2 text-sm text-slate-600">FIFO порядок задаёт backend. Таймеры основаны на serverNow.</p>
-          </div>
-          <div className="flex items-center gap-3">
-            <span className={`rounded-full px-3 py-1 text-xs font-semibold ${online ? 'bg-emerald-50 text-emerald-700' : 'bg-red-50 text-red-700'}`} aria-live="polite">
-              {online ? 'Синхронизировано' : `Нет соединения · данные на ${tm(new Date(lastSyncedAt).toISOString())}`}
-            </span>
-            <button type="button" onClick={() => void refresh(false)} className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50">Обновить</button>
-          </div>
-        </header>
-
-        <div className="mt-4 rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-900">
-          При предложении альтернативы исходный и новый слот защищаются backend до решения владельца.
+    <main className="vh-queue mx-auto w-full max-w-7xl">
+      <header className="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h1 className="text-[1.625rem] font-bold tracking-tight">Очередь подтверждения</h1>
+          <p className="mt-1 text-sm">Обрабатывайте заявки по порядку, начиная с самой ранней.</p>
         </div>
-        {notice ? <div className="mt-4 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-700" role="status">{notice}</div> : null}
-
-        <div className="mt-4 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
-          {queue.items.length === 0 ? <Empty /> : (
-            <div className="overflow-x-auto">
-              <table className="min-w-full table-fixed border-collapse text-left">
-                <thead className="bg-slate-50 text-xs font-semibold uppercase tracking-wide text-slate-500">
-                  <tr>
-                    <th className="w-16 px-4 py-3">№</th><th className="w-40 px-4 py-3">Поступила</th><th className="w-48 px-4 py-3">Питомец</th><th className="w-52 px-4 py-3">Услуга</th><th className="w-44 px-4 py-3">Визит</th><th className="w-44 px-4 py-3">SLA</th><th className="w-56 px-4 py-3">Действия</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {queue.items.map((item, index) => <QueueRow key={item.holdId} item={item} position={index + 1} serverNowMs={serverNowMs} state={rowState[item.holdId] ?? 'idle'} canAct={online && firstActionableIndex === index} onConfirm={confirm} onDecline={setDeclineItem} onAlternative={setAlternativeItem} onNotes={setNotesItem} onAudit={openAudit} onHold={canInspectHold ? setHoldItem : undefined} />)}
-                </tbody>
-              </table>
-            </div>
-          )}
+        <div className="flex flex-wrap items-center gap-3">
+          <span className={`rounded-full px-3 py-1 text-xs font-semibold ${online ? 'bg-emerald-50 text-emerald-800' : 'bg-red-50 text-red-800'}`} aria-live="polite">
+            {online ? 'Синхронизировано' : `Нет соединения · данные на ${tm(new Date(lastSyncedAt).toISOString())}`}
+          </span>
+          <button type="button" onClick={() => void refresh(false)} className="vh-queue-button">Обновить</button>
         </div>
+      </header>
+      {queue.items.length > 0 && <p className="mt-2 text-sm" aria-label="Сроки загруженных заявок">
+        По загруженным заявкам филиала · До 3 минут — {urgent} · Просрочено — {overdue} · Последнее действие — уточнение у {waiting}
+      </p>}
+      {overdue > 0 && <p className="mt-2 text-sm text-red-800">Если просроченная заявка остаётся после обновления, сообщите администратору о задержке освобождения времени.</p>}
+      {notice ? <div className="mt-4 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-700" role="status">{notice}</div> : null}
+
+      <section className="vh-queue-panel" aria-labelledby="queue-title">
+        <h2 id="queue-title" className="flex items-center gap-3 text-lg font-bold">
+          Заявки в очереди
+          <span className="rounded-full bg-sky-50 px-2.5 py-1 text-xs text-blue-900">{queue.items.length}</span>
+        </h2>
+        {queue.items.length === 0 ? <Empty /> : (
+          <>
+            {canProposeAlternative && <p className="mt-1 mb-4 text-sm text-slate-600">Если предложить другое время, оба окна останутся заняты до решения владельца.</p>}
+            <table className="block text-left" role="table" aria-labelledby="queue-title">
+              <thead className="sr-only">
+                <tr><th scope="col">Визит</th><th scope="col">Заявка</th><th scope="col">Срок подтверждения</th><th scope="col">Действия</th></tr>
+              </thead>
+              <tbody className="grid gap-3" role="rowgroup">
+                {queue.items.map((item, index) => <QueueRow key={item.holdId} item={item} position={index + 1} serverNowMs={serverNowMs} state={rowState[item.holdId] ?? 'idle'} canAct={online && canDecideAt(index)} onConfirm={confirm} onDecline={setDeclineItem} onAlternative={canProposeAlternative ? setAlternativeItem : undefined} onNotes={setNotesItem} onAudit={openAudit} onHold={canInspectHold ? setHoldItem : undefined} />)}
+              </tbody>
+            </table>
+          </>
+        )}
       </section>
       <AlternativeSlotDrawer locationId={locationId} item={alternativeItem} onClose={() => setAlternativeItem(null)} onProposed={async () => { setNotice('Альтернативное время отправлено владельцу.'); await refresh(true, true); }} />
       <RequestNotesDrawer item={notesItem} submitting={notesItem ? rowState[notesItem.holdId] === 'requestingNotes' : false} onClose={() => setNotesItem(null)} onSubmit={requestNotes} />
@@ -410,10 +417,13 @@ export function ClinicQueueClientV2({ clinicId, locationId, initialQueue, canIns
 }
 
 function Empty() {
-  return <div className="px-6 py-16 text-center"><p className="text-lg font-semibold text-slate-900">Нет заявок, ожидающих подтверждения</p><p className="mt-2 text-sm text-slate-600">Новые заявки появятся здесь в порядке поступления.</p></div>;
+  return <div className="px-6 py-16 text-center">
+    <p className="text-lg font-semibold text-[var(--crm-ink)]">Нет заявок, ожидающих подтверждения</p>
+    <p className="mt-2 text-sm">Новые заявки появятся здесь в порядке поступления.</p>
+  </div>;
 }
 
-function QueueRow({ item, position, serverNowMs, state, canAct, onConfirm, onDecline, onAlternative, onNotes, onAudit, onHold }: { item: ManualConfirmationQueueItem; position: number; serverNowMs: number; state: RowState; canAct: boolean; onConfirm: (item: ManualConfirmationQueueItem) => void; onDecline: (item: ManualConfirmationQueueItem) => void; onAlternative: (item: ManualConfirmationQueueItem) => void; onNotes: (item: ManualConfirmationQueueItem) => void; onAudit: (item: ManualConfirmationQueueItem) => void; onHold?: (item: ManualConfirmationQueueItem) => void }) {
+function QueueRow({ item, position, serverNowMs, state, canAct, onConfirm, onDecline, onAlternative, onNotes, onAudit, onHold }: { item: ManualConfirmationQueueItem; position: number; serverNowMs: number; state: RowState; canAct: boolean; onConfirm: (item: ManualConfirmationQueueItem) => void; onDecline: (item: ManualConfirmationQueueItem) => void; onAlternative?: (item: ManualConfirmationQueueItem) => void; onNotes: (item: ManualConfirmationQueueItem) => void; onAudit: (item: ManualConfirmationQueueItem) => void; onHold?: (item: ManualConfirmationQueueItem) => void }) {
   const expiresAtMs = timestampMs(item.confirmationSlaExpiresAt);
   const remainingMs = expiresAtMs === null ? null : expiresAtMs - serverNowMs;
   const breached = remainingMs !== null && remainingMs <= 0;
@@ -441,15 +451,33 @@ function QueueRow({ item, position, serverNowMs, state, canAct, onConfirm, onDec
       : !canAct
         ? 'Ожидает очередь'
         : 'Подтвердить';
+  const disabled = blocked || state !== 'idle';
   return (
-    <tr className={`border-t border-slate-200 ${breached ? 'bg-red-50 text-red-950' : critical ? 'bg-red-50/70 text-slate-950 motion-safe:animate-pulse' : 'bg-white text-slate-900'}`}>
-      <td className="px-4 py-4 align-top text-sm font-semibold">{position}</td>
-      <td className="px-4 py-4 align-top text-sm text-slate-700">{dt(item.manualConfirmPendingAt)}</td>
-      <td className="px-4 py-4 align-top"><p className="text-sm font-semibold">{item.pet.name}</p><p className="mt-1 text-xs text-slate-600">{species(item.pet.species)}</p></td>
-      <td className="px-4 py-4 align-top text-sm text-slate-700"><p>{item.service?.displayName ?? 'Услуга не указана'}</p>{item.latestAudit ? <p className="mt-2 text-xs text-slate-500">Последнее: {auditAction(item.latestAudit.action)} · {dt(item.latestAudit.occurredAt)}</p> : null}</td>
-      <td className="px-4 py-4 align-top"><p className="text-sm font-medium text-slate-800">{dt(item.slot.startsAt)}</p><p className="mt-1 text-xs text-slate-600">{tm(item.slot.startsAt)}-{tm(item.slot.endsAt)}</p></td>
-      <td className="px-4 py-4 align-top"><span className={`inline-flex rounded-full px-2.5 py-1 text-sm font-semibold ${(critical || breached) ? 'bg-red-100 text-red-800' : 'bg-slate-100 text-slate-700'}`} aria-live={critical || breached ? 'polite' : undefined}>{slaLabel}</span>{(critical || breached) ? <p className="mt-2 text-xs font-medium text-red-800">{breached ? 'Требуется авторитетное обновление: backend ещё не перевёл заявку.' : 'Внимание: срок подтверждения истекает.'}</p> : !canAct ? <p className="mt-2 text-xs text-slate-600">Сначала обработайте более раннюю заявку.</p> : null}</td>
-      <td className="px-4 py-4 align-top"><div className="flex flex-col gap-2"><button type="button" disabled={blocked || state !== 'idle'} onClick={() => onConfirm(item)} className="w-full rounded-lg bg-blue-700 px-3 py-2 text-sm font-semibold text-white hover:bg-blue-800 disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-600">{actionLabel}</button><button type="button" disabled={blocked || state !== 'idle'} onClick={() => onAlternative(item)} className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400">Другое время</button><button type="button" disabled={blocked || state !== 'idle'} onClick={() => onNotes(item)} className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400">Уточнения</button><button type="button" disabled={blocked || state !== 'idle'} onClick={() => onDecline(item)} className="w-full rounded-lg border border-red-200 bg-white px-3 py-2 text-sm font-semibold text-red-700 hover:bg-red-50 disabled:cursor-not-allowed disabled:border-slate-200 disabled:bg-slate-100 disabled:text-slate-400">Отклонить</button>{onHold ? <button type="button" onClick={() => onHold(item)} className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-100">Состояние удержания</button> : null}<button type="button" onClick={() => onAudit(item)} className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-100">История</button></div></td>
+    <tr role="row" className="vh-queue-row">
+      <td role="cell">
+        <strong className="block text-base tabular-nums">{tm(item.slot.startsAt)}–{tm(item.slot.endsAt)}</strong>
+        <time dateTime={item.slot.startsAt}>{visitDate(item.slot.startsAt)}</time>
+      </td>
+      <td role="cell">
+        <p><strong className="text-base">{item.pet.name}</strong> · {species(item.pet.species)}</p>
+        <p>{item.service?.displayName ?? 'Услуга не указана'}</p>
+        <p className="mt-1 text-xs">№ {position} · Поступила {dt(item.manualConfirmPendingAt)}</p>
+        {item.latestAudit && <p className="mt-1 text-xs">Последнее: {auditAction(item.latestAudit.action)} · {dt(item.latestAudit.occurredAt)}</p>}
+      </td>
+      <td role="cell">
+        <span className={`inline-flex rounded-full px-3 py-1 text-xs font-semibold tabular-nums ${(critical || breached) ? 'bg-red-100 text-red-800' : 'bg-slate-100 text-slate-700'}`} aria-live={critical || breached ? 'polite' : undefined}>{slaLabel}</span>
+        {(critical || breached) ? (
+          <p className="vh-queue-warning mt-2 text-xs font-medium">{breached ? 'Срок истёк. Ожидаем обновления статуса заявки.' : 'Внимание: срок подтверждения истекает.'}</p>
+        ) : !canAct ? <p className="mt-2 text-xs">Сначала обработайте более раннюю заявку.</p> : null}
+      </td>
+      <td role="cell" className="vh-queue-actions">
+        <button type="button" disabled={disabled} onClick={() => onConfirm(item)} className="vh-queue-button vh-queue-button--primary">{actionLabel}</button>
+        {onAlternative && <button type="button" disabled={disabled} onClick={() => onAlternative(item)} className="vh-queue-button">Другое время</button>}
+        <button type="button" disabled={disabled} onClick={() => onNotes(item)} className="vh-queue-button">Уточнения</button>
+        <button type="button" disabled={disabled} onClick={() => onDecline(item)} className="vh-queue-button vh-queue-button--danger">Отклонить</button>
+        {onHold && <button type="button" onClick={() => onHold(item)} className="vh-queue-button">Состояние удержания</button>}
+        <button type="button" onClick={() => onAudit(item)} className="vh-queue-button">История</button>
+      </td>
     </tr>
   );
 }
@@ -483,7 +511,7 @@ function RequestNotesDrawer({ item, submitting, onClose, onSubmit }: { item: Man
             className="mt-2 w-full rounded-xl border border-slate-300 px-3 py-2 text-sm text-slate-900 outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-600/20"
             placeholder="Например: уточните, были ли анализы за последние 14 дней, и приложите фото назначения."
           />
-          <p className="mt-2 text-xs text-slate-500">Запрос фиксируется в audit trail и отправляется через backend outbox.</p>
+          <p className="mt-2 text-xs text-slate-500">Система сохранит вопрос в журнале. Автоматической доставки владельцу нет. Срок заявки не продлевается.</p>
         </section>
         <footer className="flex gap-3 border-t border-slate-200 px-6 py-4">
           <button type="button" onClick={onClose} disabled={submitting} className="flex-1 rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400">Отмена</button>

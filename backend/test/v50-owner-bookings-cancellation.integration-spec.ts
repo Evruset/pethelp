@@ -7,6 +7,8 @@ import { DomainException } from '../src/common/domain-error';
 import { DatabaseService } from '../src/database/database.service';
 import { BookingHoldReadService } from '../src/booking-core/booking-hold-read.service';
 import { ClinicQueueService } from '../src/booking-core/clinic-queue.service';
+import { mvpScope } from '../src/config/mvp-scope.config';
+import { NotificationFoundationRepository } from '../src/notifications/notification-foundation.repository';
 
 jest.setTimeout(60_000);
 
@@ -18,6 +20,70 @@ describe('V50 owner bookings and cancellation (real PostgreSQL)', () => {
   const read = new BookingHoldReadService(database, {} as never);
   const queue = new ClinicQueueService(database, { assertBookingQueueReadAccess: jest.fn() } as never);
   afterAll(async () => database.onModuleDestroy());
+
+  it('distinguishes clinic rejection from owner cancellation in lists, detail and notifications', async () => {
+    const fixture = await seed(database);
+    const owner = { sub: fixture.owner, roles: [Role.OWNER] };
+    const internalReason = 'Внутренний комментарий регистратуры';
+    await security.declineManualHold({
+      holdId: fixture.localHold,
+      employee: { sub: randomUUID(), roles: [Role.CLINIC_RECEPTIONIST] },
+      idempotencyKey: randomUUID(),
+      correlationId: randomUUID(),
+      expectedVersion: 1,
+      declineReason: internalReason,
+    });
+    await database.query(`UPDATE booking_schema.booking_holds SET state='MANUAL_CONFIRM_PENDING' WHERE id=$1`, [fixture.actionHold]);
+    await security.releaseHold({
+      holdId: fixture.actionHold,
+      actor: owner,
+      idempotencyKey: randomUUID(),
+      correlationId: randomUUID(),
+      expectedVersion: 1,
+      reasonCode: 'OTHER',
+    });
+
+    const expectedCards = [
+      { holdId: fixture.localHold, state: 'RELEASED', bucket: 'HISTORY', presentation: { code: 'NOT_CONFIRMED', label: 'Отклонена' } },
+      { holdId: fixture.actionHold, state: 'RELEASED', bucket: 'HISTORY', presentation: { code: 'CANCELLED', label: 'Отменена' } },
+      { holdId: fixture.historyHold, state: 'RELEASED', bucket: 'HISTORY', presentation: { code: 'CANCELLED', label: 'Отменена' } },
+    ];
+    const page = await bookings.listV50(owner, { bucket: 'HISTORY', limit: 20 });
+    const legacyList = await bookings.list(owner);
+    for (const card of expectedCards) {
+      expect(page.history.find((row) => row.holdId === card.holdId)).toMatchObject(card);
+      expect(legacyList.find((row) => row.holdId === card.holdId)).toMatchObject(card);
+    }
+
+    const rejected = await bookings.read(owner, fixture.localHold);
+    expect(rejected).toMatchObject({
+      ...expectedCards[0],
+      actions: { canCancel: false, canRebook: true },
+      timeline: expect.arrayContaining([
+        expect.objectContaining({ code: 'BOOKING_REJECTED', title: 'Клиника отклонила заявку', isCurrent: true }),
+      ]),
+    });
+    expect(JSON.stringify(rejected)).not.toContain(internalReason);
+    await expect(bookings.read(owner, fixture.actionHold)).resolves.toMatchObject({
+      ...expectedCards[1],
+      actions: { canCancel: false, canRebook: true },
+      timeline: expect.arrayContaining([
+        expect.objectContaining({ code: 'BOOKING_RELEASED', title: 'Заявка отменена', isCurrent: true }),
+      ]),
+    });
+    await expect(bookings.read(owner, fixture.expiredHold)).resolves.toMatchObject({
+      presentation: { code: 'NOT_CONFIRMED', label: 'Не подтверждена' },
+    });
+    await expect(read.readForActor(fixture.localHold, owner)).resolves.toMatchObject({ status: mvpScope.pilot ? 'REJECTED' : 'RELEASED' });
+    await expect(read.readForActor(fixture.actionHold, owner)).resolves.toMatchObject({ status: mvpScope.pilot ? 'CANCELLED' : 'RELEASED' });
+
+    const notifications = new NotificationFoundationRepository(database);
+    await notifications.projectPendingForOwner(fixture.owner);
+    await expect(notifications.listForOwner(fixture.owner, 20)).resolves.toEqual(expect.arrayContaining([
+      expect.objectContaining({ bookingHoldId: fixture.localHold, notificationType: 'REJECTED' }),
+      expect.objectContaining({ bookingHoldId: fixture.actionHold, notificationType: 'CANCELLED' }),
+    ]));
+  });
 
   it('isolates owners and returns stable server-classified pages with pet filtering', async () => {
     const fixture = await seed(database);
@@ -80,6 +146,31 @@ describe('V50 owner bookings and cancellation (real PostgreSQL)', () => {
       .rejects.toMatchObject({ status: 409, response: { code: 'IDEMPOTENCY_PAYLOAD_CONFLICT' } });
     const invariant = await cancellationInvariant(database, fixture.localHold, fixture.localSlot);
     expect(invariant).toEqual({ state: 'RELEASED', held_count: 0, booked_count: 0, audits: '1', effects: '1' });
+  });
+
+  it.each(['NO_SHOW','CLINIC_CANCELLED'])('uses the appointment result %s on all owner reads',async status=>{
+    if(!mvpScope.pilot)return;
+    const f=await seed(database);
+    const actor={sub:f.owner,roles:[Role.OWNER]};
+    await database.query('UPDATE booking_schema.appointments SET status=$2 WHERE hold_id=$1',[f.confirmedHold,status]);
+    const label=status==='NO_SHOW'?'Клиника отметила неявку':'Клиника отменила запись';
+    expect(await read.readForActor(f.confirmedHold,actor)).toMatchObject({status:status==='NO_SHOW'?status:'CANCELLED'});
+    expect(await bookings.read(actor,f.confirmedHold)).toMatchObject({bucket:'HISTORY',actions:{canCancel:false},presentation:{label}});
+    const page=await bookings.listV50(actor,{bucket:'HISTORY',limit:20});
+    expect(page.history.find(item=>item.holdId===f.confirmedHold)?.presentation.label).toBe(label);
+  });
+
+  it('enforces the real pilot cancellation deadline even for a stale open screen',async()=>{
+    if(!mvpScope.pilot)return;
+    const f=await seed(database);
+    const actor={sub:f.owner,roles:[Role.OWNER]};
+    const detail=await bookings.read(actor,f.confirmedHold);
+    expect(detail?.cancellation).toMatchObject({canCancel:true,cancellationPolicyCode:'ACTIVE_HOLD_RELEASE_V1',cancellationDeadlineAt:new Date(Date.parse(detail!.startsAt)-3600000).toISOString()});
+    await database.query("UPDATE clinic_schema.appointment_slots SET starts_at=now()+interval '59 minutes',ends_at=now()+interval '89 minutes' WHERE id=$1",[f.confirmedSlot]);
+    expect((await bookings.read(actor,f.confirmedHold))?.actions.canCancel).toBe(false);
+    const before=await cancellationInvariant(database,f.confirmedHold,f.confirmedSlot);
+    await expect(security.releaseHold({holdId:f.confirmedHold,actor,idempotencyKey:randomUUID(),correlationId:randomUUID(),expectedVersion:1})).rejects.toMatchObject({status:422});
+    expect(await cancellationInvariant(database,f.confirmedHold,f.confirmedSlot)).toEqual(before);
   });
 
   it('requests confirmed cancellation without freeing booked capacity and denies stale/foreign/terminal', async () => {

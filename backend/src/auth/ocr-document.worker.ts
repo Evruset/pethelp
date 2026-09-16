@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
+import { mvpScope } from '../config/mvp-scope.config';
 import { DatabaseService } from '../database/database.service';
 
 interface OcrDocumentJob {
@@ -18,7 +19,7 @@ export class OcrDocumentWorker {
 
   @Cron('*/10 * * * * *')
   async processDocuments(): Promise<void> {
-    if ((process.env.WORKERS_ENABLED ?? 'true').toLowerCase() !== 'true' || this.running) return;
+    if (mvpScope.pilot || (process.env.WORKERS_ENABLED ?? 'true').toLowerCase() !== 'true' || this.running) return;
     this.running = true;
     try {
       const processed = await this.database.withTransaction(async (client) => {

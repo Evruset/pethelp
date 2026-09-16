@@ -1,5 +1,5 @@
 import { BadRequestException, Body, Controller, Headers, HttpCode, HttpStatus, Param, Post, UseGuards } from '@nestjs/common';
-import { ApiBearerAuth, ApiConflictResponse, ApiCreatedResponse, ApiExtension, ApiForbiddenResponse, ApiHeader, ApiOkResponse, ApiOperation, ApiTags, ApiUnauthorizedResponse, ApiUnprocessableEntityResponse } from '@nestjs/swagger';
+import { ApiBadRequestResponse, ApiBearerAuth, ApiConflictResponse, ApiCreatedResponse, ApiExtension, ApiForbiddenResponse, ApiHeader, ApiOkResponse, ApiOperation, ApiTags, ApiUnauthorizedResponse, ApiUnprocessableEntityResponse } from '@nestjs/swagger';
 import { Capability } from '../auth/capability';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
@@ -96,13 +96,14 @@ export class ClinicPortalController {
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles(Role.CLINIC_VETERINARIAN)
   @ApiBearerAuth(SWAGGER_BEARER_AUTH)
-  @ApiOperation({ summary: 'Закрытие приёма врачом с публикацией заключения владельцу' })
+  @ApiOperation({ summary: 'Завершение приёма врачом' })
   @ApiExtension('x-required-capabilities', [Capability.CLINICAL_VISIT_COMPLETE])
   @ApiHeader({ name: 'X-Correlation-ID', required: true, schema: { type: 'string', format: 'uuid' } })
-  @ApiOkResponse({ description: 'Приём закрыт, заключение сохранено, push-событие поставлено в outbox.' })
+  @ApiOkResponse({ description: 'Визит сохранён как завершённый. Заключение становится доступно владельцу после отдельной публикации.' })
+  @ApiBadRequestResponse({ description: 'INVALID_REQUEST или INVALID_CLINICAL_SUMMARY.' })
   @ApiForbiddenResponse({ description: 'Требуются capability clinical.visit.complete и активная membership врача в локации.' })
   @ApiConflictResponse({ description: 'SLOT_LOCKED_RETRY.' })
-  @ApiUnprocessableEntityResponse({ description: 'INVALID_STATE_TRANSITION или невалидное заключение.' })
+  @ApiUnprocessableEntityResponse({ description: 'INVALID_STATE_TRANSITION.' })
   async completeAppointment(
     @Param('holdId') holdId: string,
     @Body() dto: { summary?: string },

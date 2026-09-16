@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { Text, View } from 'react-native';
+import { AppState, Text, View } from 'react-native';
 import { ApiError } from '@/api/errors';
 import type { AvailabilityHandoff, AvailabilitySnapshot } from '@/clinics/availability-api';
 import {
@@ -98,13 +98,25 @@ export function BookingReviewScreen({ petId, context, authorityGeneration, onBac
     }
   };
 
+  const currentStatus = snapshot?.status ?? result?.status;
+  useEffect(() => {
+    if (!session || !result || refreshing || !['PENDING_CONFIRMATION','CONFIRMED'].includes(currentStatus ?? '')) return;
+    const timer = setTimeout(() => {
+      if (AppState.currentState === 'active') void refreshStatus();
+    }, 15000);
+    const listener = AppState.addEventListener('change', state => {
+      if (state === 'active') void refreshStatus();
+    });
+    return () => { clearTimeout(timer); listener.remove(); };
+  }, [session?.opaqueCredential, result, currentStatus, refreshing, authorityGeneration]);
+
   if (result) {
     const pendingConfirmation = (snapshot?.status ?? result.status) === 'PENDING_CONFIRMATION';
     return (
       <ClinicDecisionLayout
         eyebrow="Заявка отправлена"
         title="Заявка передана в клинику"
-        subtitle="Выбранные данные сохранены. Не нужно звонить в клинику и отправлять заявку повторно."
+        subtitle={pendingConfirmation ? 'Заявка сохранена. Статус обновляется автоматически, пока экран открыт.' : 'Проверьте решение клиники и доступные действия.'}
         onBack={() => {
           generation.current += 1;
           onBack();
@@ -152,6 +164,8 @@ export function BookingReviewScreen({ petId, context, authorityGeneration, onBac
           </View> : null}
           {refreshFailed ? <StateMessage kind="error" title="Не удалось обновить статус. Последний полученный статус сохранён." /> : null}
           <Button label={refreshing ? 'Обновляем…' : 'Обновить статус'} variant="secondary" disabled={refreshing} onPress={() => { void refreshStatus(); }} />
+          {['REJECTED','EXPIRED','CANCELLED'].includes(currentStatus ?? '') ?
+            <Button label="Выбрать другое время" onPress={onConflict}/> : null}
           <Button label="На главную" onPress={onHome} />
         </DecisionPanel>
       </ClinicDecisionLayout>

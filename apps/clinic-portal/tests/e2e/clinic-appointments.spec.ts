@@ -21,12 +21,14 @@ let mode: Mode = 'normal';
 let requestedBucket = '';
 let requestedCursor: string | null = null;
 let releaseDelayed: (() => void) | null = null;
+let sessionStatus = 200;
 let authorityMode: 'allowed' | 'missing-capability' | 'veterinarian' = 'allowed';
 
 test.beforeAll(async () => {
   server = createServer(async (request, response) => {
     const url = new URL(request.url ?? '/', 'http://127.0.0.1:3212');
     if (url.pathname === '/v1/auth/session') {
+      if (sessionStatus !== 200) return json(response, sessionStatus, { code: 'PRIVATE_SESSION_DETAIL' });
       return json(response, 200, {
         subjectId: 'clinic-user',
         roles: authorityMode === 'veterinarian' ? ['CLINIC_VETERINARIAN'] : ['CLINIC_RECEPTIONIST'],
@@ -80,11 +82,30 @@ test.afterAll(async () => {
 
 test.beforeEach(async ({ context }) => {
   mode = 'normal';
+  sessionStatus = 200;
   requestedBucket = '';
   requestedCursor = null;
   releaseDelayed = null;
   authorityMode = 'allowed';
   await session(context);
+});
+
+test('rollout matrix checks appointment list BFF access before forwarding', async ({ page }) => {
+  const path = `/api/clinic/${clinicId}/locations/${locationId}/appointments?bucket=upcoming`;
+  for (const status of [401, 403, 500]) {
+    sessionStatus = status;
+    const response = await page.request.get(path);
+    expect(response.status()).toBe(!rolloutEnabled ? 404 : status === 500 ? 503 : status);
+    expect(await response.text()).not.toContain('PRIVATE_SESSION_DETAIL');
+    expect(requestedBucket).toBe('');
+  }
+  sessionStatus = 200;
+  authorityMode = 'missing-capability';
+  expect((await page.request.get(path)).status()).toBe(rolloutEnabled ? 403 : 404);
+  expect(requestedBucket).toBe('');
+  authorityMode = 'allowed';
+  expect((await page.request.get(path)).status()).toBe(rolloutEnabled ? 200 : 404);
+  expect(requestedBucket).toBe(rolloutEnabled ? 'upcoming' : '');
 });
 
 test('rollout is default-off and route is absent', async ({ page }) => {

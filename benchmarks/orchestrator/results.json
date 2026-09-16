@@ -11,14 +11,14 @@
         "expected_context": "small",
         "expected_fallback": false,
         "expected_models": [
-          "gpt-5.6-luna"
+          "gpt-6.2-sol"
         ],
         "expected_phases": [
           "implementation"
         ],
         "expected_preserve": [],
         "expected_reasoning": [
-          "low"
+          "medium"
         ],
         "expected_rerun": [],
         "expected_roles": [
@@ -52,7 +52,7 @@
           }
         ],
         "input_tokens": null,
-        "median_wall_ns": 1271,
+        "median_wall_ns": 1306,
         "missing_roles": [],
         "models_actually_used": null,
         "models_selected": [
@@ -74,27 +74,36 @@
       },
       "input": {
         "available_models": [
+          "gpt-6.3-astra",
+          "gpt-6.2-astra",
+          "gpt-6.2-sol",
+          "gpt-6.1-terra",
+          "gpt-6.1-sol",
           "gpt-6-astra",
-          "gpt-5.6-sol",
-          "gpt-5.6-terra",
-          "gpt-5.6-luna",
-          "gpt-5.5"
+          "gpt-6-sol",
+          "gpt-6-luna",
+          "gpt-5.6-luna"
         ],
         "available_roles": [
           "root",
+          "affected_tests_luna",
+          "architect_sol",
+          "browser_debugger_terra",
+          "complex_implementer_sol",
+          "docs_researcher_terra",
+          "explorer_luna",
           "implementer_luna",
           "implementer_terra",
+          "integrator_terra",
+          "jira-scout",
           "planner_terra",
-          "architect_sol",
-          "complex_implementer_sol",
-          "validator_spec_luna",
-          "validator_tests_terra",
+          "requirements_analyst_luna",
+          "reviewer",
           "reviewer_sol",
           "security_reviewer_sol",
-          "browser_debugger_terra",
-          "docs_researcher_terra",
-          "affected_tests_luna",
-          "integrator_terra"
+          "tester_terra",
+          "validator_spec_luna",
+          "validator_tests_terra"
         ],
         "complexity": "C0",
         "risk": "R0"
@@ -108,18 +117,18 @@
         "evidence_quality": "ROUTE_DECISION_COMPLETE_MODEL_EXECUTION_NOT_OBSERVED",
         "experts": [
           {
-            "model": "gpt-5.6-luna",
+            "model": "gpt-6.2-sol",
             "phase": "implementation",
-            "reasoning_effort": "low",
+            "reasoning_effort": "medium",
             "role": "root"
           }
         ],
         "fallback_used": false,
         "input_tokens": null,
-        "median_wall_ns": 6442,
+        "median_wall_ns": 6580,
         "models_actually_used": null,
         "models_selected": [
-          "gpt-5.6-luna"
+          "gpt-6.2-sol"
         ],
         "output_tokens": null,
         "planned_repair_cycles": 0,
@@ -146,25 +155,21 @@
         "expected_context": "standard",
         "expected_fallback": false,
         "expected_models": [
-          "gpt-5.6-terra",
-          "gpt-5.6-luna"
+          "gpt-6.2-sol"
         ],
         "expected_phases": [
-          "implementation",
-          "validation"
+          "implementation"
         ],
         "expected_preserve": [],
         "expected_reasoning": [
-          "medium",
-          "low"
+          "medium"
         ],
         "expected_rerun": [],
         "expected_roles": [
-          "implementer_terra",
-          "validator_spec_luna"
+          "root"
         ],
         "expected_status": "READY",
-        "expected_validation": "tier_b"
+        "expected_validation": "deterministic"
       },
       "baseline": {
         "context": "standard",
@@ -196,7 +201,7 @@
           }
         ],
         "input_tokens": null,
-        "median_wall_ns": 1669,
+        "median_wall_ns": 1769,
         "missing_roles": [],
         "models_actually_used": null,
         "models_selected": [
@@ -214,32 +219,41 @@
         "status": "READY",
         "tool_calls": 0,
         "tool_calls_scope": "measured inside pure router invocation; benchmark setup git calls excluded",
-        "unnecessary_validation": 1,
+        "unnecessary_validation": 2,
         "vetoes": []
       },
       "input": {
         "available_models": [
+          "gpt-6.3-astra",
+          "gpt-6.2-astra",
+          "gpt-6.2-sol",
+          "gpt-6.1-terra",
+          "gpt-6.1-sol",
           "gpt-6-astra",
-          "gpt-5.6-sol",
-          "gpt-5.6-terra",
-          "gpt-5.6-luna",
-          "gpt-5.5"
+          "gpt-6-sol",
+          "gpt-6-luna",
+          "gpt-5.6-luna"
         ],
         "available_roles": [
           "root",
+          "affected_tests_luna",
+          "architect_sol",
+          "browser_debugger_terra",
+          "complex_implementer_sol",
+          "docs_researcher_terra",
+          "explorer_luna",
           "implementer_luna",
           "implementer_terra",
+          "integrator_terra",
+          "jira-scout",
           "planner_terra",
-          "architect_sol",
-          "complex_implementer_sol",
-          "validator_spec_luna",
-          "validator_tests_terra",
+          "requirements_analyst_luna",
+          "reviewer",
           "reviewer_sol",
           "security_reviewer_sol",
-          "browser_debugger_terra",
-          "docs_researcher_terra",
-          "affected_tests_luna",
-          "integrator_terra"
+          "tester_terra",
+          "validator_spec_luna",
+          "validator_tests_terra"
         ],
         "complexity": "C1",
         "risk": "R1"
@@ -253,25 +267,18 @@
         "evidence_quality": "ROUTE_DECISION_COMPLETE_MODEL_EXECUTION_NOT_OBSERVED",
         "experts": [
           {
-            "model": "gpt-5.6-terra",
+            "model": "gpt-6.2-sol",
             "phase": "implementation",
             "reasoning_effort": "medium",
-            "role": "implementer_terra"
-          },
-          {
-            "model": "gpt-5.6-luna",
-            "phase": "validation",
-            "reasoning_effort": "low",
-            "role": "validator_spec_luna"
+            "role": "root"
           }
         ],
         "fallback_used": false,
         "input_tokens": null,
-        "median_wall_ns": 7731,
+        "median_wall_ns": 6868,
         "models_actually_used": null,
         "models_selected": [
-          "gpt-5.6-terra",
-          "gpt-5.6-luna"
+          "gpt-6.2-sol"
         ],
         "output_tokens": null,
         "planned_repair_cycles": 0,
@@ -287,7 +294,7 @@
         "tool_calls": 0,
         "tool_calls_scope": "measured inside pure router invocation; benchmark setup git calls excluded",
         "unnecessary_validation": 0,
-        "validation": "tier_b",
+        "validation": "deterministic",
         "vetoes": []
       },
       "scenario": "c1-r1-local-bug",
@@ -298,10 +305,10 @@
         "expected_context": "standard",
         "expected_fallback": false,
         "expected_models": [
-          "gpt-5.6-terra",
-          "gpt-5.6-terra",
-          "gpt-5.6-terra",
-          "gpt-5.6-terra"
+          "gpt-6.2-sol",
+          "gpt-6.2-sol",
+          "gpt-6.2-sol",
+          "gpt-6.2-sol"
         ],
         "expected_phases": [
           "planning",
@@ -319,7 +326,7 @@
         "expected_rerun": [],
         "expected_roles": [
           "planner_terra",
-          "implementer_terra",
+          "root",
           "integrator_terra",
           "validator_tests_terra"
         ],
@@ -374,7 +381,7 @@
           }
         ],
         "input_tokens": null,
-        "median_wall_ns": 2697,
+        "median_wall_ns": 2725,
         "missing_roles": [
           "validator_risk_sol"
         ],
@@ -402,27 +409,36 @@
       },
       "input": {
         "available_models": [
+          "gpt-6.3-astra",
+          "gpt-6.2-astra",
+          "gpt-6.2-sol",
+          "gpt-6.1-terra",
+          "gpt-6.1-sol",
           "gpt-6-astra",
-          "gpt-5.6-sol",
-          "gpt-5.6-terra",
-          "gpt-5.6-luna",
-          "gpt-5.5"
+          "gpt-6-sol",
+          "gpt-6-luna",
+          "gpt-5.6-luna"
         ],
         "available_roles": [
           "root",
+          "affected_tests_luna",
+          "architect_sol",
+          "browser_debugger_terra",
+          "complex_implementer_sol",
+          "docs_researcher_terra",
+          "explorer_luna",
           "implementer_luna",
           "implementer_terra",
+          "integrator_terra",
+          "jira-scout",
           "planner_terra",
-          "architect_sol",
-          "complex_implementer_sol",
-          "validator_spec_luna",
-          "validator_tests_terra",
+          "requirements_analyst_luna",
+          "reviewer",
           "reviewer_sol",
           "security_reviewer_sol",
-          "browser_debugger_terra",
-          "docs_researcher_terra",
-          "affected_tests_luna",
-          "integrator_terra"
+          "tester_terra",
+          "validator_spec_luna",
+          "validator_tests_terra"
         ],
         "complexity": "C2",
         "dependency_graph": true,
@@ -440,25 +456,25 @@
         "evidence_quality": "ROUTE_DECISION_COMPLETE_MODEL_EXECUTION_NOT_OBSERVED",
         "experts": [
           {
-            "model": "gpt-5.6-terra",
+            "model": "gpt-6.2-sol",
             "phase": "planning",
             "reasoning_effort": "medium",
             "role": "planner_terra"
           },
           {
-            "model": "gpt-5.6-terra",
+            "model": "gpt-6.2-sol",
             "phase": "implementation",
             "reasoning_effort": "medium",
-            "role": "implementer_terra"
+            "role": "root"
           },
           {
-            "model": "gpt-5.6-terra",
+            "model": "gpt-6.2-sol",
             "phase": "integration",
             "reasoning_effort": "medium",
             "role": "integrator_terra"
           },
           {
-            "model": "gpt-5.6-terra",
+            "model": "gpt-6.2-sol",
             "phase": "validation",
             "reasoning_effort": "medium",
             "role": "validator_tests_terra"
@@ -466,13 +482,13 @@
         ],
         "fallback_used": false,
         "input_tokens": null,
-        "median_wall_ns": 9969,
+        "median_wall_ns": 9473,
         "models_actually_used": null,
         "models_selected": [
-          "gpt-5.6-terra",
-          "gpt-5.6-terra",
-          "gpt-5.6-terra",
-          "gpt-5.6-terra"
+          "gpt-6.2-sol",
+          "gpt-6.2-sol",
+          "gpt-6.2-sol",
+          "gpt-6.2-sol"
         ],
         "output_tokens": null,
         "planned_repair_cycles": 0,
@@ -499,9 +515,9 @@
         "expected_context": "complex",
         "expected_fallback": false,
         "expected_models": [
-          "gpt-5.6-terra",
-          "gpt-5.6-terra",
-          "gpt-5.6-terra"
+          "gpt-6.2-sol",
+          "gpt-6.2-sol",
+          "gpt-6-luna"
         ],
         "expected_phases": [
           "planning",
@@ -512,13 +528,13 @@
         "expected_reasoning": [
           "medium",
           "medium",
-          "medium"
+          "high"
         ],
         "expected_rerun": [],
         "expected_roles": [
           "planner_terra",
-          "implementer_terra",
-          "validator_tests_terra"
+          "root",
+          "validator_spec_luna"
         ],
         "expected_status": "READY",
         "expected_validation": "tier_b"
@@ -566,7 +582,7 @@
           }
         ],
         "input_tokens": null,
-        "median_wall_ns": 2393,
+        "median_wall_ns": 2540,
         "missing_roles": [
           "validator_risk_sol"
         ],
@@ -593,27 +609,36 @@
       },
       "input": {
         "available_models": [
+          "gpt-6.3-astra",
+          "gpt-6.2-astra",
+          "gpt-6.2-sol",
+          "gpt-6.1-terra",
+          "gpt-6.1-sol",
           "gpt-6-astra",
-          "gpt-5.6-sol",
-          "gpt-5.6-terra",
-          "gpt-5.6-luna",
-          "gpt-5.5"
+          "gpt-6-sol",
+          "gpt-6-luna",
+          "gpt-5.6-luna"
         ],
         "available_roles": [
           "root",
+          "affected_tests_luna",
+          "architect_sol",
+          "browser_debugger_terra",
+          "complex_implementer_sol",
+          "docs_researcher_terra",
+          "explorer_luna",
           "implementer_luna",
           "implementer_terra",
+          "integrator_terra",
+          "jira-scout",
           "planner_terra",
-          "architect_sol",
-          "complex_implementer_sol",
-          "validator_spec_luna",
-          "validator_tests_terra",
+          "requirements_analyst_luna",
+          "reviewer",
           "reviewer_sol",
           "security_reviewer_sol",
-          "browser_debugger_terra",
-          "docs_researcher_terra",
-          "affected_tests_luna",
-          "integrator_terra"
+          "tester_terra",
+          "validator_spec_luna",
+          "validator_tests_terra"
         ],
         "complexity": "C2",
         "dependency_graph": true,
@@ -628,32 +653,32 @@
         "evidence_quality": "ROUTE_DECISION_COMPLETE_MODEL_EXECUTION_NOT_OBSERVED",
         "experts": [
           {
-            "model": "gpt-5.6-terra",
+            "model": "gpt-6.2-sol",
             "phase": "planning",
             "reasoning_effort": "medium",
             "role": "planner_terra"
           },
           {
-            "model": "gpt-5.6-terra",
+            "model": "gpt-6.2-sol",
             "phase": "implementation",
             "reasoning_effort": "medium",
-            "role": "implementer_terra"
+            "role": "root"
           },
           {
-            "model": "gpt-5.6-terra",
+            "model": "gpt-6-luna",
             "phase": "validation",
-            "reasoning_effort": "medium",
-            "role": "validator_tests_terra"
+            "reasoning_effort": "high",
+            "role": "validator_spec_luna"
           }
         ],
         "fallback_used": false,
         "input_tokens": null,
-        "median_wall_ns": 9136,
+        "median_wall_ns": 8865,
         "models_actually_used": null,
         "models_selected": [
-          "gpt-5.6-terra",
-          "gpt-5.6-terra",
-          "gpt-5.6-terra"
+          "gpt-6.2-sol",
+          "gpt-6.2-sol",
+          "gpt-6-luna"
         ],
         "output_tokens": null,
         "planned_repair_cycles": 0,
@@ -680,9 +705,9 @@
         "expected_context": "complex",
         "expected_fallback": false,
         "expected_models": [
-          "gpt-6-astra",
-          "gpt-5.6-sol",
-          "gpt-5.6-sol"
+          "gpt-6.3-astra",
+          "gpt-6.2-sol",
+          "gpt-6.2-sol"
         ],
         "expected_phases": [
           "architecture",
@@ -692,13 +717,13 @@
         "expected_preserve": [],
         "expected_reasoning": [
           "high",
-          "high",
+          "medium",
           "high"
         ],
         "expected_rerun": [],
         "expected_roles": [
           "architect_sol",
-          "complex_implementer_sol",
+          "root",
           "reviewer_sol"
         ],
         "expected_status": "READY",
@@ -747,7 +772,7 @@
           }
         ],
         "input_tokens": null,
-        "median_wall_ns": 2333,
+        "median_wall_ns": 2377,
         "missing_roles": [
           "validator_risk_sol"
         ],
@@ -775,27 +800,36 @@
       "input": {
         "architecture_ambiguous": true,
         "available_models": [
+          "gpt-6.3-astra",
+          "gpt-6.2-astra",
+          "gpt-6.2-sol",
+          "gpt-6.1-terra",
+          "gpt-6.1-sol",
           "gpt-6-astra",
-          "gpt-5.6-sol",
-          "gpt-5.6-terra",
-          "gpt-5.6-luna",
-          "gpt-5.5"
+          "gpt-6-sol",
+          "gpt-6-luna",
+          "gpt-5.6-luna"
         ],
         "available_roles": [
           "root",
+          "affected_tests_luna",
+          "architect_sol",
+          "browser_debugger_terra",
+          "complex_implementer_sol",
+          "docs_researcher_terra",
+          "explorer_luna",
           "implementer_luna",
           "implementer_terra",
+          "integrator_terra",
+          "jira-scout",
           "planner_terra",
-          "architect_sol",
-          "complex_implementer_sol",
-          "validator_spec_luna",
-          "validator_tests_terra",
+          "requirements_analyst_luna",
+          "reviewer",
           "reviewer_sol",
           "security_reviewer_sol",
-          "browser_debugger_terra",
-          "docs_researcher_terra",
-          "affected_tests_luna",
-          "integrator_terra"
+          "tester_terra",
+          "validator_spec_luna",
+          "validator_tests_terra"
         ],
         "complexity": "C3",
         "risk": "R2",
@@ -810,19 +844,19 @@
         "evidence_quality": "ROUTE_DECISION_COMPLETE_MODEL_EXECUTION_NOT_OBSERVED",
         "experts": [
           {
-            "model": "gpt-6-astra",
+            "model": "gpt-6.3-astra",
             "phase": "architecture",
             "reasoning_effort": "high",
             "role": "architect_sol"
           },
           {
-            "model": "gpt-5.6-sol",
+            "model": "gpt-6.2-sol",
             "phase": "implementation",
-            "reasoning_effort": "high",
-            "role": "complex_implementer_sol"
+            "reasoning_effort": "medium",
+            "role": "root"
           },
           {
-            "model": "gpt-5.6-sol",
+            "model": "gpt-6.2-sol",
             "phase": "validation",
             "reasoning_effort": "high",
             "role": "reviewer_sol"
@@ -830,12 +864,12 @@
         ],
         "fallback_used": false,
         "input_tokens": null,
-        "median_wall_ns": 9017,
+        "median_wall_ns": 8845,
         "models_actually_used": null,
         "models_selected": [
-          "gpt-6-astra",
-          "gpt-5.6-sol",
-          "gpt-5.6-sol"
+          "gpt-6.3-astra",
+          "gpt-6.2-sol",
+          "gpt-6.2-sol"
         ],
         "output_tokens": null,
         "planned_repair_cycles": 0,
@@ -862,9 +896,9 @@
         "expected_context": "complex",
         "expected_fallback": false,
         "expected_models": [
-          "gpt-6-astra",
-          "gpt-5.6-sol",
-          "gpt-5.6-sol"
+          "gpt-6.3-astra",
+          "gpt-6.3-astra",
+          "gpt-6.3-astra"
         ],
         "expected_phases": [
           "architecture",
@@ -929,7 +963,7 @@
           }
         ],
         "input_tokens": null,
-        "median_wall_ns": 2872,
+        "median_wall_ns": 2960,
         "missing_roles": [
           "validator_risk_sol"
         ],
@@ -959,27 +993,36 @@
       "input": {
         "architecture_ambiguous": true,
         "available_models": [
+          "gpt-6.3-astra",
+          "gpt-6.2-astra",
+          "gpt-6.2-sol",
+          "gpt-6.1-terra",
+          "gpt-6.1-sol",
           "gpt-6-astra",
-          "gpt-5.6-sol",
-          "gpt-5.6-terra",
-          "gpt-5.6-luna",
-          "gpt-5.5"
+          "gpt-6-sol",
+          "gpt-6-luna",
+          "gpt-5.6-luna"
         ],
         "available_roles": [
           "root",
+          "affected_tests_luna",
+          "architect_sol",
+          "browser_debugger_terra",
+          "complex_implementer_sol",
+          "docs_researcher_terra",
+          "explorer_luna",
           "implementer_luna",
           "implementer_terra",
+          "integrator_terra",
+          "jira-scout",
           "planner_terra",
-          "architect_sol",
-          "complex_implementer_sol",
-          "validator_spec_luna",
-          "validator_tests_terra",
+          "requirements_analyst_luna",
+          "reviewer",
           "reviewer_sol",
           "security_reviewer_sol",
-          "browser_debugger_terra",
-          "docs_researcher_terra",
-          "affected_tests_luna",
-          "integrator_terra"
+          "tester_terra",
+          "validator_spec_luna",
+          "validator_tests_terra"
         ],
         "complexity": "C3",
         "risk": "R3",
@@ -998,19 +1041,19 @@
         "evidence_quality": "ROUTE_DECISION_COMPLETE_MODEL_EXECUTION_NOT_OBSERVED",
         "experts": [
           {
-            "model": "gpt-6-astra",
+            "model": "gpt-6.3-astra",
             "phase": "architecture",
             "reasoning_effort": "high",
             "role": "architect_sol"
           },
           {
-            "model": "gpt-5.6-sol",
+            "model": "gpt-6.3-astra",
             "phase": "implementation",
             "reasoning_effort": "high",
             "role": "complex_implementer_sol"
           },
           {
-            "model": "gpt-5.6-sol",
+            "model": "gpt-6.3-astra",
             "phase": "validation",
             "reasoning_effort": "high",
             "role": "security_reviewer_sol"
@@ -1018,12 +1061,12 @@
         ],
         "fallback_used": false,
         "input_tokens": null,
-        "median_wall_ns": 9205,
+        "median_wall_ns": 9264,
         "models_actually_used": null,
         "models_selected": [
-          "gpt-6-astra",
-          "gpt-5.6-sol",
-          "gpt-5.6-sol"
+          "gpt-6.3-astra",
+          "gpt-6.3-astra",
+          "gpt-6.3-astra"
         ],
         "output_tokens": null,
         "planned_repair_cycles": 0,
@@ -1088,7 +1131,7 @@
           }
         ],
         "input_tokens": null,
-        "median_wall_ns": 1668,
+        "median_wall_ns": 1764,
         "missing_roles": [],
         "models_actually_used": null,
         "models_selected": [
@@ -1111,26 +1154,35 @@
       },
       "input": {
         "available_models": [
+          "gpt-6.3-astra",
+          "gpt-6.2-astra",
+          "gpt-6.2-sol",
+          "gpt-6.1-terra",
+          "gpt-6.1-sol",
           "gpt-6-astra",
-          "gpt-5.6-sol",
-          "gpt-5.6-terra",
-          "gpt-5.6-luna",
-          "gpt-5.5"
+          "gpt-6-sol",
+          "gpt-6-luna",
+          "gpt-5.6-luna"
         ],
         "available_roles": [
           "root",
-          "implementer_luna",
-          "implementer_terra",
-          "planner_terra",
+          "affected_tests_luna",
           "architect_sol",
           "complex_implementer_sol",
-          "validator_spec_luna",
-          "validator_tests_terra",
+          "docs_researcher_terra",
+          "explorer_luna",
+          "implementer_luna",
+          "implementer_terra",
+          "integrator_terra",
+          "jira-scout",
+          "planner_terra",
+          "requirements_analyst_luna",
+          "reviewer",
           "reviewer_sol",
           "security_reviewer_sol",
-          "docs_researcher_terra",
-          "affected_tests_luna",
-          "integrator_terra"
+          "tester_terra",
+          "validator_spec_luna",
+          "validator_tests_terra"
         ],
         "complexity": "C1",
         "risk": "R1",
@@ -1139,22 +1191,27 @@
         ]
       },
       "moe": {
+        "complexity": "C1",
         "context": "standard",
         "context_overflow": false,
         "critical_defects": [],
         "deterministic_acceptance": "PASS",
         "evidence_quality": "ROUTE_DECISION_COMPLETE_MODEL_EXECUTION_NOT_OBSERVED",
+        "experts": [],
+        "fallback_used": false,
         "input_tokens": null,
-        "median_wall_ns": 4592,
+        "median_wall_ns": 5394,
         "models_actually_used": null,
         "models_selected": [],
         "output_tokens": null,
         "planned_repair_cycles": 0,
-        "reason": "required specialist unavailable: browser_debugger_terra",
+        "preserve_pass": [],
+        "reason": "required role unavailable: browser_debugger_terra",
         "repair_cycles": null,
         "repeated_reads": 0,
         "repeated_reads_scope": "policy tables loaded once at module import; per-route reads measured as zero",
         "repetitions": 200,
+        "risk": "R1",
         "route_correct": true,
         "status": "BLOCKED_SPECIALIST",
         "tool_calls": 0,
@@ -1170,7 +1227,7 @@
         "expected_context": "complex",
         "expected_fallback": false,
         "expected_models": [
-          "gpt-5.6-terra"
+          "gpt-6.2-sol"
         ],
         "expected_phases": [
           "targeted_repair"
@@ -1194,6 +1251,7 @@
         "context": "complex",
         "context_overflow": false,
         "critical_defects": [
+          "models_mismatch",
           "reasoning_mismatch",
           "preserve_mismatch"
         ],
@@ -1207,7 +1265,7 @@
           }
         ],
         "input_tokens": null,
-        "median_wall_ns": 872,
+        "median_wall_ns": 892,
         "models_actually_used": null,
         "models_selected": [
           "gpt-5.6-terra"
@@ -1230,27 +1288,36 @@
       },
       "input": {
         "available_models": [
+          "gpt-6.3-astra",
+          "gpt-6.2-astra",
+          "gpt-6.2-sol",
+          "gpt-6.1-terra",
+          "gpt-6.1-sol",
           "gpt-6-astra",
-          "gpt-5.6-sol",
-          "gpt-5.6-terra",
-          "gpt-5.6-luna",
-          "gpt-5.5"
+          "gpt-6-sol",
+          "gpt-6-luna",
+          "gpt-5.6-luna"
         ],
         "available_roles": [
           "root",
+          "affected_tests_luna",
+          "architect_sol",
+          "browser_debugger_terra",
+          "complex_implementer_sol",
+          "docs_researcher_terra",
+          "explorer_luna",
           "implementer_luna",
           "implementer_terra",
+          "integrator_terra",
+          "jira-scout",
           "planner_terra",
-          "architect_sol",
-          "complex_implementer_sol",
-          "validator_spec_luna",
-          "validator_tests_terra",
+          "requirements_analyst_luna",
+          "reviewer",
           "reviewer_sol",
           "security_reviewer_sol",
-          "browser_debugger_terra",
-          "docs_researcher_terra",
-          "affected_tests_luna",
-          "integrator_terra"
+          "tester_terra",
+          "validator_spec_luna",
+          "validator_tests_terra"
         ],
         "complexity": "C2",
         "current_fingerprints": {
@@ -1281,7 +1348,7 @@
         "evidence_quality": "ROUTE_DECISION_COMPLETE_MODEL_EXECUTION_NOT_OBSERVED",
         "experts": [
           {
-            "model": "gpt-5.6-terra",
+            "model": "gpt-6.2-sol",
             "phase": "targeted_repair",
             "reasoning_effort": "medium",
             "role": "implementer_terra"
@@ -1289,10 +1356,10 @@
         ],
         "fallback_used": false,
         "input_tokens": null,
-        "median_wall_ns": 10100,
+        "median_wall_ns": 10253,
         "models_actually_used": null,
         "models_selected": [
-          "gpt-5.6-terra"
+          "gpt-6.2-sol"
         ],
         "output_tokens": null,
         "planned_repair_cycles": 1,
@@ -1320,13 +1387,17 @@
   ],
   "runtime_inventory": {
     "models": [
+      "gpt-6.3-astra",
+      "gpt-6.2-astra",
+      "gpt-6.2-sol",
+      "gpt-6.1-terra",
+      "gpt-6.1-sol",
       "gpt-6-astra",
-      "gpt-5.6-sol",
-      "gpt-5.6-terra",
-      "gpt-5.6-luna",
-      "gpt-5.5"
+      "gpt-6-sol",
+      "gpt-6-luna",
+      "gpt-5.6-luna"
     ],
-    "observed": "2026-09-16",
+    "observed": "2026-12-18",
     "source": "Codex runtime-advertised inventory"
   },
   "schema_version": 1,
@@ -1341,12 +1412,12 @@
     "baseline": {
       "accepted": 0,
       "experts": 30,
-      "median_wall_ns_sum": 15775
+      "median_wall_ns_sum": 16333
     },
     "moe": {
       "accepted": 8,
-      "experts": 17,
-      "median_wall_ns_sum": 66192
+      "experts": 16,
+      "median_wall_ns_sum": 65542
     }
   }
 }
