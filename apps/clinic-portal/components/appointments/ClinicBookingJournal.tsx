@@ -12,7 +12,7 @@ import {isJournalDay, journalDayAt, journalReturnHref, shiftJournalDay} from '@/
 import {timezoneLabel} from '@/lib/product-display';
 import {AppointmentCard} from './ClinicAppointmentsRegistry';
 
-type Props = {clinicId:string; locationId:string; initialDay?:string; alternativeEnabled:boolean; auditEnabled:boolean; patientsEnabled:boolean};
+type Props = {workspace?:ClinicWorkspaceHome; onScopeLoss?:()=>void; onDecision?:()=>void; clinicId:string; locationId:string; initialDay?:string; alternativeEnabled:boolean; auditEnabled:boolean; patientsEnabled:boolean};
 
 export function ClinicBookingJournal(props:Props) {
   const effective=useEffectiveSession();
@@ -23,15 +23,18 @@ export function ClinicBookingJournal(props:Props) {
   return <ScopedJournal key={identity} {...props}/>;
 }
 
-function ScopedJournal({clinicId,locationId,initialDay,alternativeEnabled,auditEnabled,patientsEnabled}:Props) {
+function ScopedJournal({workspace,onScopeLoss,onDecision,clinicId,locationId,initialDay,alternativeEnabled,auditEnabled,patientsEnabled}:Props) {
   const effective=useEffectiveSession();
   const queueAllowed=effective.hasCapability('booking.queue.read');
   const registryAllowed=effective.hasCapability('appointment.registry.read');
   const canDecide=Boolean(effective.session?.roles.some(role=>role==='CLINIC_ADMIN'||role==='CLINIC_RECEPTIONIST'));
   const [search,setSearch]=useState('');
-  const [metadata,setMetadata]=useState<ClinicWorkspaceHome|null>(null);
+  const [standalone,setMetadata]=useState<ClinicWorkspaceHome|null>(null);
+  const metadata=workspace??standalone;
+  const embedded=Boolean(workspace);
+  const ready=Boolean(metadata);
   const [metadataError,setMetadataError]=useState(false);
-  const [day,setDay]=useState<string|null>(isJournalDay(initialDay)?initialDay:null);
+  const [day,setDay]=useState<string|null>(isJournalDay(initialDay)?initialDay:workspace?journalDayAt(workspace.serverNow,workspace.context?.timezone??"UTC"):null);
   const [queue,setQueue]=useState<ManualConfirmationQueue|null>(null);
   const [queueError,setQueueError]=useState(false);
   const [appointments,setAppointments]=useState<JournalAppointments|null>(null);
@@ -45,15 +48,15 @@ function ScopedJournal({clinicId,locationId,initialDay,alternativeEnabled,auditE
   const initialRequest=useRef<AbortController|null>(null);
   const timezone=metadata?.context?.timezone??'UTC';
   const base=`/clinics/${encodeURIComponent(clinicId)}/locations/${encodeURIComponent(locationId)}`;
-  const loseAccess=useCallback(()=>{active.current?.abort();initialRequest.current?.abort();setQueue(null);setAppointments(null);setMetadata(null);setLost(true);},[]);
+  const loseAccess=useCallback(()=>{active.current?.abort();initialRequest.current?.abort();setQueue(null);setAppointments(null);setMetadata(null);setLost(true);onScopeLoss?.();},[onScopeLoss]);
   const accessError=useCallback((error:unknown)=>{
     if(error&&typeof error==='object'&&'status' in error&&(error.status===401||error.status===403)){loseAccess();return true;}return false;
   },[loseAccess]);
-  const readback=useCallback(()=>{setRevision(value=>value+1);requestAnimationFrame(()=>document.getElementById('journal-title')?.focus());},[]);
+  const readback=useCallback(()=>{onDecision?.();setRevision(value=>value+1);requestAnimationFrame(()=>document.getElementById('journal-title')?.focus());},[onDecision]);
 
   useEffect(()=>{
     alive.current=true;const controller=new AbortController();initialRequest.current=controller;
-    void fetchClinicWorkspaceHome({clinicId,locationId,signal:controller.signal}).then(value=>{
+    if(!embedded)void fetchClinicWorkspaceHome({clinicId,locationId,signal:controller.signal}).then(value=>{
       if(controller.signal.aborted)return;setMetadata(value);setDay(current=>current??journalDayAt(value.serverNow,value.context?.timezone??'UTC'));
     }).catch(error=>{if(!controller.signal.aborted&&!accessError(error))setMetadataError(true);});
     if(queueAllowed)void fetch(`/api/clinic/${clinicId}/locations/${locationId}/booking-queue`,{cache:'no-store',signal:controller.signal}).then(async response=>{
@@ -62,10 +65,10 @@ function ScopedJournal({clinicId,locationId,initialDay,alternativeEnabled,auditE
       if(!controller.signal.aborted)setQueue(value);
     }).catch(error=>{if(!controller.signal.aborted&&!accessError(error))setQueueError(true);});
     return()=>{alive.current=false;controller.abort();active.current?.abort();};
-  },[clinicId,locationId,queueAllowed,accessError]);
+  },[clinicId,locationId,queueAllowed,accessError,embedded]);
 
   const loadAppointments=useCallback(async (more=false)=>{
-    if(!day||!metadata||!registryAllowed||lost)return;
+    if(!day||!ready||!registryAllowed||lost)return;
     active.current?.abort();const controller=new AbortController();active.current=controller;
     setLoading(true);setAppointmentError(false);
     try{
@@ -73,16 +76,16 @@ function ScopedJournal({clinicId,locationId,initialDay,alternativeEnabled,auditE
       if(!controller.signal.aborted&&alive.current)setAppointments(value);
     }catch(error){if(!controller.signal.aborted&&alive.current&&!accessError(error))setAppointmentError(true);}
     finally{if(active.current===controller){active.current=null;setLoading(false);}}
-  },[day,metadata,registryAllowed,lost,clinicId,locationId,timezone,appointments,accessError]);
+  },[day,ready,registryAllowed,lost,clinicId,locationId,timezone,appointments,accessError]);
   useEffect(()=>{setAppointments(null);void loadAppointments();return()=>active.current?.abort();
     // Snapshot updates must not restart the scan. Day/context/authoritative readback do.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  },[day,metadata,revision]);
+  },[day,ready,timezone,revision]);
 
   const selectDay=useCallback((value:string)=>{
     if(!isJournalDay(value)||busy||value===day)return;active.current?.abort();setAppointments(null);setDay(value);
-    window.history.replaceState(window.history.state,'',journalReturnHref(clinicId,locationId,value));
-  },[busy,clinicId,locationId,day]);
+    if(!embedded)window.history.replaceState(window.history.state,'',journalReturnHref(clinicId,locationId,value));
+  },[busy,clinicId,locationId,day,embedded]);
   if(lost)return <p role="alert">Доступ к журналу утрачен. Защищённые данные скрыты.</p>;
   if(metadataError)return <section role="alert"><h1>Журнал временно недоступен</h1><p>Не удалось получить серверное время филиала.</p><button type="button" onClick={()=>window.location.reload()}>Повторить</button></section>;
   if(!metadata||!day)return <p role="status" aria-busy="true">Загружаем рабочий день филиала…</p>;
@@ -90,27 +93,45 @@ function ScopedJournal({clinicId,locationId,initialDay,alternativeEnabled,auditE
   const current=appointments?.day===day?appointments:null;
   const complete=current&&journalAppointmentsComplete(current);
   const matching=current?.items.filter(item=>[item.pet.name,item.service?.displayName??''].join(' ').toLocaleLowerCase('ru-RU').includes(search.trim().toLocaleLowerCase('ru-RU')))??[];
-  return <main className="vh-journal vh-ds-workspace" data-layout="wide" aria-labelledby="journal-title">
+  const Root=embedded?'section':'main';
+  const dateLabel=new Intl.DateTimeFormat('ru-RU',{day:'numeric',month:'long',timeZone:'UTC'}).format(new Date(day+'T12:00:00Z'));
+  return <Root className="vh-journal vh-ds-workspace" data-layout="wide" aria-labelledby="journal-title">
+    {!embedded && <header className="vh-journal-header"><div><h1 id="journal-title" tabIndex={-1}>Журнал записи</h1>
+      <p>{timezoneLabel(timezone)}{!metadata.context?' · Часовой пояс филиала недоступен, показано UTC':''}</p></div></header>}
+    <div className="crm-hero">
+      <div><small>{canDecide?'Регистратура':'Рабочий стол'}</small>
+        <h2 id={embedded?'journal-title':undefined} tabIndex={embedded?-1:undefined}>Сегодня главное — движение записей</h2>
+        <p>{queueAllowed && canDecide?'Обрабатывайте заявки по порядку поступления. ':''}Проверяйте время и статус визитов на выбранную дату.</p>
+      </div>
+      {effective.hasCapability('schedule.read')&&<Link href={`${base}/schedule`}>Календарь клиники</Link>}
+    </div>
     {canDecide?<ClinicalOversight clinicId={clinicId} locationId={locationId}/>:null}
-    <header className="vh-journal-header"><div><h1 id="journal-title" tabIndex={-1}>Журнал записи</h1><p>{timezoneLabel(timezone)}{!metadata.context?' · Часовой пояс филиала недоступен, показано UTC':''}</p></div>
-      <nav aria-label="Разделы журнала">{effective.hasCapability('schedule.read')&&<Link href={`${base}/schedule`}>Расписание</Link>}{registryAllowed&&<Link href={`${base}/appointments?view=registry`}>Все записи</Link>}</nav>
-    </header>
     <div className="vh-journal-day" aria-label="Рабочий день">
       <button type="button" disabled={busy||day==='0001-01-01'} aria-label="Предыдущий день" onClick={()=>selectDay(shiftJournalDay(day,-1))}>←</button>
-      <label>Рабочий день<input type="date" value={day} min="0001-01-01" max="9999-12-31" disabled={busy} onChange={event=>selectDay(event.target.value)}/></label>
+      <label><span className="sr-only">Рабочий день</span><input type="date" value={day} min="0001-01-01" max="9999-12-31" disabled={busy} onChange={event=>selectDay(event.target.value)}/></label>
       <button type="button" disabled={busy||day==='9999-12-31'} aria-label="Следующий день" onClick={()=>selectDay(shiftJournalDay(day,1))}>→</button>
       <button type="button" disabled={busy} onClick={()=>selectDay(today)}>Сегодня</button>
-      <p>Сегодня по серверу: {today}</p>
+      {registryAllowed && <>
+        <input type="search" aria-label="Поиск в загруженных записях" value={search} maxLength={100} onChange={event=>setSearch(event.target.value)} placeholder="Питомец или услуга"/>
+        <Link href={`${base}/appointments?view=registry`}>Все записи</Link>
+      </>}
     </div>
-    {queueAllowed?<>{queue?<ClinicQueueClientV2 clinicId={clinicId} locationId={locationId} initialQueue={queue} embedded day={day} timezone={timezone} canDecide={canDecide} canInspectHold={effective.hasCapability('booking.hold.read')} canReplayHold={effective.hasCapability('booking.replay.read')} canProposeAlternative={alternativeEnabled} canViewAudit={auditEnabled} onAccessLost={loseAccess} onReadback={readback} onBusyChange={setBusy} onSelectDay={selectDay}/>:queueError?<p role="alert">Заявки временно недоступны. <button type="button" onClick={()=>window.location.reload()}>Повторить</button></p>:<p role="status">Загружаем заявки…</p>}</>:null}
+    {registryAllowed && <div className="crm-counts">
+      {Object.entries({SCHEDULED:'В расписании',COMPLETED:'Завершены',NO_SHOW:'Неявки',CANCELLED:'Отменены'}).map(([code,label])=>
+        <div key={code}><span>{label}</span><strong>{current&&!appointmentError&&!loading?current.items.filter(item=>item.statusCode===code).length:'—'}</strong>
+          <small>{complete&&!appointmentError&&!loading?dateLabel:'По загруженным записям'}</small></div>)}
+    </div>}
+    <div className="crm-feeds">
     {registryAllowed&&<section className="vh-journal-appointments" aria-labelledby="journal-appointments-title">
-      <header><div><h2 id="journal-appointments-title">Записи на выбранный день</h2><p>Подтверждённые записи и их текущий статус. Подтверждение времени не означает, что приём уже проведён.</p></div><button type="button" disabled={loading||busy} onClick={()=>void loadAppointments()}>Обновить записи</button></header>
-      <label className="grid gap-1 text-sm">Поиск в загруженных записях<input type="search" value={search} maxLength={100} onChange={event=>setSearch(event.target.value)} placeholder="Питомец или услуга" className="min-h-11 rounded border p-2"/></label><p role="status">Найдено: {matching.length} из {current?.items.length??0} загруженных записей. Поиск ограничен выбранным днём и загруженными страницами.</p>
+      <header><div><h2 id="journal-appointments-title">Записи на {dateLabel}</h2><p>Время филиала · {timezoneLabel(timezone)}</p></div><button type="button" disabled={loading||busy} onClick={()=>void loadAppointments()}>Обновить записи</button></header>
+<p role="status">Найдено: {matching.length} из {current?.items.length??0} загруженных записей. Поиск ограничен выбранным днём и загруженными страницами.</p>
       {loading&&<p role="status" aria-busy="true">Загружаем записи…</p>}
       {appointmentError&&<p role="alert">Не удалось получить полный актуальный список. {current?'Показаны ранее загруженные данные. ':''}<button type="button" disabled={loading} onClick={()=>void loadAppointments()}>Повторить</button></p>}
       {current&&!complete&&<p role="status">Список за день загружен частично. <button type="button" disabled={loading} onClick={()=>void loadAppointments(true)}>Загрузить ещё</button></p>}
       {current?.items.length===0&&complete&&!appointmentError&&!loading&&<p className="vh-journal-empty">На выбранный день записей нет.</p>}
       {current&&<ul className="vh-journal-list">{matching.map(item=><AppointmentCard key={item.appointmentId} item={item} clinicId={clinicId} locationId={locationId} journalDay={day} timezone={timezone} patientsEnabled={patientsEnabled} />)}</ul>}
     </section>}
-  </main>;
+    {queueAllowed?<>{queue?<ClinicQueueClientV2 clinicId={clinicId} locationId={locationId} initialQueue={queue} embedded day={day} timezone={timezone} canDecide={canDecide} canInspectHold={effective.hasCapability('booking.hold.read')} canReplayHold={effective.hasCapability('booking.replay.read')} canProposeAlternative={alternativeEnabled} canViewAudit={auditEnabled} onAccessLost={loseAccess} onReadback={readback} onBusyChange={setBusy} onSelectDay={selectDay}/>:queueError?<p role="alert">Заявки временно недоступны. <button type="button" onClick={()=>window.location.reload()}>Повторить</button></p>:<p role="status">Загружаем заявки…</p>}</>:null}
+    </div>
+  </Root>;
 }

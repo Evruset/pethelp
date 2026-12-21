@@ -1,3 +1,4 @@
+import {isClinicAppointmentsRegistryEnabled, isClinicWorkspaceHomeEnabled} from '@/app/design-system/feature-flags';
 import { NextResponse } from 'next/server';
 import { createHash, randomBytes } from 'node:crypto';
 import { mkdir, open, readFile, readdir, rename, rm, stat } from 'node:fs/promises';
@@ -13,6 +14,7 @@ export function startPath(session: ClinicSession): string {
     session.roles.includes('CLINIC_ADMIN');
   const hasVeterinarianRole = session.roles.includes('CLINIC_VETERINARIAN');
 
+  if (hasAdministrativeRole && isClinicWorkspaceHomeEnabled() && isClinicAppointmentsRegistryEnabled()) return base;
   return hasVeterinarianRole && !hasAdministrativeRole
     ? `${base}/vet/visits`
     : `${base}/queue`;

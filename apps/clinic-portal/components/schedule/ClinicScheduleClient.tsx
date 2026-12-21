@@ -990,7 +990,7 @@ export function ClinicScheduleClient({ clinicId, locationId, initialSchedule, in
       <section className="mx-auto max-w-7xl">
         <header className="flex flex-col gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:flex-row sm:items-start sm:justify-between">
           <div>
-            <p className="text-sm font-semibold text-blue-700">VetHelp · Клиника</p>
+            <p className="text-sm font-semibold text-blue-700">Vetora · Клиника</p>
             <h1 className="mt-1 text-2xl font-semibold tracking-tight text-slate-950">Расписание локации</h1>
             <p className="mt-2 text-sm text-slate-600">Просматривайте приёмы, свободное время и загрузку врачей. Занятые окна защищены от изменения.</p>
           </div>

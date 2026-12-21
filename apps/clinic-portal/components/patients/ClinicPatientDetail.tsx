@@ -312,7 +312,7 @@ export function ClinicPatientDetailView({ clinicId, locationId, patientId, inval
   return <main id="main-content" className="min-h-screen bg-slate-50 px-4 py-6 sm:px-8 lg:px-12"><div className="mx-auto max-w-6xl">
     <Link href={back} className="inline-flex min-h-11 items-center rounded-xl px-2 text-sm font-semibold text-blue-800 hover:bg-blue-50">← Вернуться к пациентам</Link>
     <header className="mt-3 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7"><div className="flex flex-wrap items-start justify-between gap-4">
-      <div><p className="text-sm font-semibold text-blue-700">VetHelp · Административная карточка</p>
+      <div><p className="text-sm font-semibold text-blue-700">Vetora · Административная карточка</p>
         <h1 className="mt-1 break-words text-3xl font-semibold tracking-tight text-slate-950">{patient?.pet.displayName ?? 'Карточка пациента'}</h1>
         {patient && <p className="mt-2 text-sm text-slate-600">{patient.pet.speciesLabel}</p>}</div>
       <button type="button" disabled={invalid} aria-disabled={refreshing || invalid}

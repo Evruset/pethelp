@@ -183,7 +183,7 @@ export function ClinicAppointmentsRegistry({ clinicId, locationId }: Props) {
         <header className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7">
           <div className="flex flex-wrap items-start justify-between gap-4">
             <div>
-              <p className="text-sm font-semibold text-blue-700">VetHelp · Клиника</p>
+              <p className="text-sm font-semibold text-blue-700">Vetora · Клиника</p>
               <h1 id="appointments-title" className="mt-1 text-3xl font-semibold tracking-tight text-slate-950">Записи</h1>
               <p className="mt-2 text-sm leading-6 text-slate-600">Актуальный административный список выбранной локации.</p>
             </div>

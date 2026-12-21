@@ -3,12 +3,13 @@
 import Link from 'next/link';
 import Image from 'next/image';
 import { usePathname } from 'next/navigation';
-import type {ReactNode} from 'react';
+import {useState, type ReactNode} from 'react';
 import {ClinicDisplayProvider,useClinicDisplayContext} from './ClinicDisplayContext';
 import {clinicName,isDemoName,timezoneLabel} from '@/lib/product-display';
 import { EffectiveSessionProvider, useEffectiveSession } from '@/components/auth/EffectiveSessionProvider';
 import { clinicShellPersona, resolveClinicShellNavigation, type ClinicShellNavigationItem } from './clinicPortalShellNavigation';
 import vetoraLogo from '@/app/assets/vetora-logo.png';
+import './clinic-portal-shell-iteration-07.css';
 
 const navigationIcons: Record<ClinicShellNavigationItem['icon'], ReactNode> = {
   home: <path d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-5v-7H9v7H4a1 1 0 0 1-1-1z"/>,
@@ -68,7 +69,7 @@ function ShellNavigation({ clinicId, locationId, patientsEnabled, appointmentsEn
         href={href}
         aria-current={selected ? 'page' : undefined}
         aria-label={item.ariaLabel}
-        title={pilot && !compact ? item.label : undefined}
+        title={!compact ? item.label : undefined}
         data-selected={selected ? 'true' : 'false'}
         onFocus={compact ? (event) => event.currentTarget.scrollIntoView({ block: 'nearest', inline: 'nearest' }) : undefined}
       >
@@ -83,6 +84,7 @@ function ShellNavigation({ clinicId, locationId, patientsEnabled, appointmentsEn
 
 function ShellFrame({ clinicId, locationId, patientsEnabled, appointmentsEnabled, workspaceHomeEnabled, pilot, children }: { clinicId: string; locationId: string; patientsEnabled: boolean; appointmentsEnabled?: boolean; workspaceHomeEnabled: boolean; pilot: boolean; children: ReactNode }) {
   const { session } = useEffectiveSession();
+  const [collapsed, setCollapsed] = useState(false);
   const persona = clinicShellPersona(session?.roles ?? []);
   const roleLabel = persona === 'multi-role'
     ? 'Ресепшен и врач'
@@ -94,29 +96,43 @@ function ShellFrame({ clinicId, locationId, patientsEnabled, appointmentsEnabled
 
   return (
     <div
-      className="vh-clinic-shell vh-v50-clinic-shell"
+      className="vh-clinic-shell vh-v50-clinic-shell vh-crm-shell"
       data-testid="clinic-portal-shell"
       data-shell-version="v50"
       data-shell-role={persona}
       data-pilot={pilot || undefined}
+      data-sidebar-collapsed={collapsed || undefined}
     >
       <a className="vh-v50-skip-link vh-v51-skip-link" href="#clinic-v50-content">Перейти к содержимому</a>
 
       <aside className="vh-clinic-sidebar" aria-label="Навигация портала клиники">
-        <div className="vh-clinic-brand" aria-label="Vetora — портал клиники">
-          <Image className="vh-v50-brand-logo" src={vetoraLogo} alt="" width={29} height={30} unoptimized />
-          <span className="vh-v50-brand-copy">
-            <strong>Vetora</strong>
-            <small>Портал клиники</small>
-          </span>
+        <div className="vh-clinic-brand">
+          <button
+            type="button"
+            className="vh-crm-sidebar-toggle"
+            aria-label={collapsed ? 'Развернуть меню' : 'Свернуть меню'}
+            aria-controls="clinic-v50-navigation"
+            aria-expanded={!collapsed}
+            onClick={() => setCollapsed(value => !value)}
+          >
+            <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round">
+              <path d="M4 6h16M4 12h16M4 18h16"/>
+            </svg>
+          </button>
+          <div className="vh-crm-brand-lockup">
+            <Image className="vh-v50-brand-logo" src={vetoraLogo} alt="" width={32} height={36} unoptimized />
+            <strong className="vh-v50-brand-copy">Vetora</strong>
+          </div>
         </div>
         <p className="vh-v50-role-label">
-          {pilot ? <>Рабочая область<strong>{roleLabel}</strong></> : <>Рабочее место · {roleLabel}</>}
+          Рабочая область<strong>{roleLabel}</strong>
         </p>
-        <nav className="vh-clinic-nav" aria-label={`Разделы локации для роли ${roleLabel}`}>
+        <nav id="clinic-v50-navigation" className="vh-clinic-nav" aria-label={`Разделы локации для роли ${roleLabel}`}>
           <ShellNavigation clinicId={clinicId} locationId={locationId} patientsEnabled={patientsEnabled} appointmentsEnabled={appointmentsEnabled} workspaceHomeEnabled={workspaceHomeEnabled} pilot={pilot} />
         </nav>
-        <p className="vh-v50-authority-note">Доступ и действия подтверждает сервер.</p>
+        <div className="vh-crm-sidebar-context" aria-label="Контекст клиники и локации">
+          <ScopedContext clinicId={clinicId} locationId={locationId}/>
+        </div>
       </aside>
 
       <div className="vh-clinic-main">
@@ -125,7 +141,6 @@ function ShellFrame({ clinicId, locationId, patientsEnabled, appointmentsEnabled
             <ScopedContext clinicId={clinicId} locationId={locationId}/>
             <p className="vh-parity-role">{roleLabel}</p>
           </div>
-
         </header>
         <div id="clinic-v50-content" className="vh-clinic-content" tabIndex={-1}>
           <div id="clinic-v51-content" className="vh-v50-content-compat">{children}</div>

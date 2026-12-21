@@ -1,5 +1,6 @@
 'use client';
 
+import {ClinicBookingJournal} from '@/components/appointments/ClinicBookingJournal';
 import Link from 'next/link';
 import {Button} from '@/app/design-system';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -12,6 +13,7 @@ import {
   type WorkspaceSection,
 } from '@/lib/api/clinic-workspace-home';
 
+type JournalOptions = {alternativeEnabled:boolean; auditEnabled:boolean};
 type ViewState = 'idle' | 'loading' | 'ready' | 'session-missing' | 'session-error' | 'forbidden' | 'technical';
 
 export function workspaceActionHref(basePath: string, action: WorkspaceAction): string {
@@ -20,7 +22,7 @@ export function workspaceActionHref(basePath: string, action: WorkspaceAction): 
   throw new Error('UNSUPPORTED_WORKSPACE_ACTION');
 }
 
-export function ClinicWorkspaceHome({ clinicId, locationId,patientsEnabled=false }: { clinicId: string; locationId: string;patientsEnabled?:boolean }) {
+export function ClinicWorkspaceHome({ clinicId, locationId,journal,patientsEnabled=false }: { journal?:JournalOptions; clinicId: string; locationId: string;patientsEnabled?:boolean }) {
   const effective = useEffectiveSession();
   const [ownedSnapshot, setOwnedSnapshot] = useState<{ identityKey: string; value: WorkspaceSnapshot } | null>(null);
   const [state, setState] = useState<ViewState>('idle');
@@ -75,6 +77,8 @@ export function ClinicWorkspaceHome({ clinicId, locationId,patientsEnabled=false
     }
   }, [clinicId, locationId, effective.session, hasExactScope, identityKey, snapshot, clearProtectedSnapshot]);
 
+  const loseJournalScope = useCallback(() => clearProtectedSnapshot("forbidden"), [clearProtectedSnapshot]);
+
   useEffect(() => {
     if (effective.loading) { setState('loading'); return; }
     if (effective.error) { clearProtectedSnapshot('session-error'); return; }
@@ -100,7 +104,14 @@ export function ClinicWorkspaceHome({ clinicId, locationId,patientsEnabled=false
   if (!hasExactScope || state === 'forbidden') return <WorkspaceFeedback alert title="Нет доступа к этой локации." />;
   if (state === 'technical' || !snapshot) return <WorkspaceFeedback alert title="Рабочее пространство временно недоступно." action="Повторить загрузку" onAction={() => void load(false, true)} />;
 
-  return <WorkspaceContent snapshot={snapshot} clinicId={clinicId} locationId={locationId} patientsEnabled={patientsEnabled} stale={stale} refreshing={refreshing} loadedAt={loadedAt} onRefresh={(restoreFocus) => void load(true, restoreFocus)} />;
+  const showJournal = journal && snapshot.context && effective.hasCapability('booking.queue.read')
+    && effective.hasCapability('appointment.registry.read')
+    && effective.session.roles.some(role => role === 'CLINIC_ADMIN' || role === 'CLINIC_RECEPTIONIST')
+    && ['QUEUE','APPOINTMENTS'].every(kind => snapshot.sections.some(section => section.kind === kind && section.availability === 'AVAILABLE'));
+  return <WorkspaceContent journal={showJournal ?
+    <ClinicBookingJournal {...journal} clinicId={clinicId} locationId={locationId} patientsEnabled={patientsEnabled}
+      workspace={snapshot} onScopeLoss={loseJournalScope} onDecision={() => void load(true)} />
+    : null} snapshot={snapshot} clinicId={clinicId} locationId={locationId} patientsEnabled={patientsEnabled} stale={stale} refreshing={refreshing} loadedAt={loadedAt} onRefresh={(restoreFocus) => void load(true, restoreFocus)} />;
 }
 
 function WorkspaceFeedback({ title, busy = false, alert = false, action, onAction }: { title: string; busy?: boolean; alert?: boolean; action?: string; onAction?: () => void }) {
@@ -110,7 +121,7 @@ function WorkspaceFeedback({ title, busy = false, alert = false, action, onActio
   </section>;
 }
 
-function WorkspaceContent({ snapshot, clinicId, locationId,patientsEnabled, stale, refreshing, loadedAt, onRefresh }: { patientsEnabled:boolean;snapshot: WorkspaceSnapshot; clinicId: string; locationId: string; stale: boolean; refreshing: boolean; loadedAt: number | null; onRefresh: (restoreFocus?: boolean) => void }) {
+function WorkspaceContent({ journal, snapshot, clinicId, locationId,patientsEnabled, stale, refreshing, loadedAt, onRefresh }: { journal:React.ReactNode; patientsEnabled:boolean;snapshot: WorkspaceSnapshot; clinicId: string; locationId: string; stale: boolean; refreshing: boolean; loadedAt: number | null; onRefresh: (restoreFocus?: boolean) => void }) {
   const basePath = `/clinics/${clinicId}/locations/${locationId}`;
   const visible = snapshot.sections.filter((section) => section.availability !== 'NOT_AUTHORIZED');
   const summaries = visible.filter((section) => section.availability !== 'NOT_CONFIGURED');
@@ -127,7 +138,7 @@ function WorkspaceContent({ snapshot, clinicId, locationId,patientsEnabled, stal
 
   return <main className="vh-workspace vh-ds-workspace" data-layout="wide" aria-labelledby="workspace-heading">
     <header className="vh-workspace-header">
-      <div><h1 id="workspace-heading" tabIndex={-1}>Сегодня</h1><p>{today} · заявки и приёмы филиала · {zoneLabel}</p><p className="vh-workspace-updated">Обновлено: <time>{lastUpdated}</time></p></div>
+      <div><h1 id="workspace-heading" tabIndex={-1}>{journal?'Рабочий стол':'Сегодня'}</h1><p>{today} · заявки и приёмы филиала · {zoneLabel}</p><p className="vh-workspace-updated">Обновлено: <time>{lastUpdated}</time></p></div>
       <Button variant="secondary" type="button" onClick={()=>onRefresh()} aria-busy={refreshing||undefined} disabled={refreshing}>Обновить данные</Button>
     </header>
     <p className="sr-only" role="status" aria-live="polite">{refreshing ? 'Обновляем рабочее пространство.' : ''}</p>
@@ -135,7 +146,12 @@ function WorkspaceContent({ snapshot, clinicId, locationId,patientsEnabled, stal
     {operationalEmpty && <p className="vh-workspace-empty" role="status">Нет срочных задач {operational.length === 2 ? 'в очереди и приёмах' : operational[0].kind === 'QUEUE' ? 'в очереди' : 'в приёмах'}.</p>}
     {veterinarianOnly && <p className="vh-workspace-empty" role="status">Персональная сводка врача пока не подключена.</p>}
     {visible.length === 0 && <p className="vh-workspace-empty" role="status">Нет доступных сводок для этой учётной записи.</p>}
-    <p className="text-sm text-slate-600">Сначала обработайте входящие заявки, затем проверьте приёмы и расписание. Подтверждённая запись ещё не означает завершённый приём.</p><WorkspaceQuickActions clinicId={clinicId} locationId={locationId} patientsEnabled={patientsEnabled}/>
+    {journal || (operational.length > 0 && <div className="crm-hero"><div>
+      <small>Рабочий стол</small><h2>Заявки и приёмы филиала</h2>
+      <p>Сначала проверьте входящие заявки, затем расписание приёмов.</p>
+    </div></div>)}
+    {journal && <h2 className="text-xl font-bold">Сегодня</h2>}
+    <WorkspaceQuickActions clinicId={clinicId} locationId={locationId} patientsEnabled={patientsEnabled}/>
     <div className="vh-workspace-grid">{[...summaries, ...unconfigured].map((section) => <WorkspaceCard key={section.kind} section={section} basePath={basePath} zone={zone} zoneLabel={zoneLabel} />)}</div>
 
   </main>;

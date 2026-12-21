@@ -1,0 +1,185 @@
+.vh-v50-clinic-shell.vh-crm-shell {
+  --vh-sidebar-width: 236px;
+  --vh-crm-canvas: #f3f6fb;
+  --vh-crm-ink: #18264b;
+  --vh-crm-selected: #eaf3f9;
+  --vh-crm-link: #214985;
+  --vh-crm-border: #dce5ef;
+  background: var(--vh-crm-canvas);
+}
+
+.vh-crm-shell.vh-v50-clinic-shell .vh-clinic-content {
+  background: var(--vh-crm-canvas);
+}
+
+.vh-crm-shell.vh-v50-clinic-shell .vh-clinic-sidebar {
+  gap: 0;
+  padding: 0;
+  border-color: #e7edf4;
+  overflow-y: auto;
+}
+
+.vh-crm-shell.vh-v50-clinic-shell .vh-clinic-brand {
+  flex: 0 0 auto;
+  justify-content: flex-start;
+  gap: 4px;
+  min-height: 64px;
+  padding: 8px 10px;
+  border-bottom: 1px solid #e9eef5;
+}
+
+.vh-crm-brand-lockup {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  color: var(--vh-crm-ink);
+  font-size: 1.3125rem;
+  font-weight: 800;
+  letter-spacing: -.04em;
+}
+
+.vh-crm-brand-lockup .vh-v50-brand-logo {
+  width: 32px;
+  height: 36px;
+  object-fit: contain;
+}
+
+.vh-crm-sidebar-toggle,
+.vh-crm-sidebar-context {
+  display: none;
+}
+
+.vh-crm-shell.vh-v50-clinic-shell .vh-v50-role-label {
+  padding: 15px 14px;
+  border-bottom: 1px solid #edf1f7;
+  color: #52657d;
+  font-size: .75rem;
+  font-weight: 650;
+}
+
+.vh-crm-shell.vh-v50-clinic-shell .vh-v50-role-label strong {
+  display: block;
+  margin-top: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--vh-crm-border);
+  border-radius: 11px;
+  box-shadow: 0 1px 3px rgb(32 57 87 / .05);
+  color: var(--vh-crm-ink);
+  font-size: .875rem;
+  font-weight: 550;
+}
+
+.vh-crm-shell.vh-v50-clinic-shell .vh-clinic-nav {
+  gap: 0;
+}
+
+.vh-crm-shell.vh-v50-clinic-shell .vh-clinic-nav-item {
+  gap: 14px;
+  padding: 8px 17px;
+  border: 0;
+  border-radius: 0;
+  color: #4c5c74;
+  font-size: .875rem;
+  font-weight: 600;
+  outline-offset: -3px;
+}
+
+.vh-crm-shell.vh-v50-clinic-shell .vh-clinic-nav-item .vh-v50-nav-icon {
+  flex-basis: 18px;
+  color: inherit;
+}
+
+.vh-crm-shell.vh-v50-clinic-shell .vh-clinic-nav-item:hover {
+  background: #f1f6fa;
+  color: var(--vh-crm-link);
+}
+
+.vh-crm-shell.vh-v50-clinic-shell :is(.vh-clinic-nav-item, .vh-clinic-bottom-nav-item)[aria-current="page"] {
+  border-color: transparent;
+  background: var(--vh-crm-selected);
+  color: var(--vh-crm-link);
+  font-weight: 700;
+}
+
+.vh-crm-shell :is(.vh-clinic-nav-item, .vh-clinic-bottom-nav-item, .vh-crm-sidebar-toggle):focus-visible {
+  outline: 3px solid #08738e;
+  outline-offset: -3px;
+}
+
+.vh-crm-shell.vh-v50-clinic-shell .vh-clinic-topbar {
+  min-height: 0;
+  border-color: var(--vh-crm-border);
+  padding-block: 10px;
+}
+
+@media (min-width: 1121px) {
+  .vh-crm-shell.vh-v50-clinic-shell .vh-crm-sidebar-toggle {
+    display: grid;
+    flex: 0 0 36px;
+    place-items: center;
+    min-height: 44px;
+    padding: 0;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: #52657d;
+    cursor: pointer;
+  }
+
+  .vh-crm-shell .vh-crm-sidebar-toggle:hover {
+    background: #f1f6fa;
+  }
+
+  .vh-crm-shell .vh-crm-sidebar-context {
+    display: block;
+    flex: 0 0 auto;
+    margin-top: auto;
+    padding: 13px 14px;
+    border-top: 1px solid var(--vh-crm-border);
+  }
+
+  .vh-crm-shell .vh-crm-sidebar-context .vh-parity-scope {
+    font-size: .8125rem;
+  }
+
+  .vh-crm-shell .vh-crm-sidebar-context .vh-parity-scope strong {
+    font-size: .875rem;
+  }
+
+  .vh-crm-shell.vh-v50-clinic-shell .vh-clinic-topbar {
+    display: none;
+  }
+
+  .vh-crm-shell.vh-v50-clinic-shell[data-sidebar-collapsed] {
+    grid-template-columns: 68px minmax(0, 1fr);
+  }
+
+  .vh-crm-shell.vh-v50-clinic-shell[data-sidebar-collapsed] :is(.vh-v50-brand-copy, .vh-v50-role-label, .vh-v50-nav-label, .vh-crm-brand-lockup, .vh-crm-sidebar-context) {
+    display: none;
+  }
+
+  .vh-crm-shell.vh-v50-clinic-shell[data-sidebar-collapsed] .vh-clinic-topbar {
+    display: flex;
+  }
+
+  .vh-crm-shell.vh-v50-clinic-shell[data-sidebar-collapsed] :is(.vh-clinic-brand, .vh-clinic-nav-item) {
+    justify-content: center;
+    padding-inline: 0;
+  }
+}
+
+@media (min-width: 768px) and (max-width: 1120px) {
+  .vh-crm-shell.vh-v50-clinic-shell {
+    grid-template-columns: 68px minmax(0, 1fr);
+  }
+
+  .vh-crm-shell.vh-v50-clinic-shell :is(.vh-v50-brand-copy, .vh-v50-role-label, .vh-v50-nav-label) {
+    display: none;
+  }
+
+  .vh-crm-shell.vh-v50-clinic-shell :is(.vh-clinic-brand, .vh-clinic-nav-item) {
+    justify-content: center;
+    padding-inline: 0;
+  }
+}
