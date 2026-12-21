@@ -107,7 +107,7 @@ describe('OwnerPetService V50 archive and diary contract', () => {
     expect(page.entries[0]).not.toHaveProperty('medicalHistoryOcr');
     expect(page.page).toEqual({ limit: 3, offset: 0, nextOffset: null, total: 3 });
     expect(database.diarySql).toContain('ORDER BY occurred_at DESC, type_rank ASC, source_id ASC');
-    expect(database.diaryValues).toEqual([OWNER_ID, PET_ID, 3, 0]);
+    expect(database.diaryValues).toEqual([OWNER_ID, PET_ID, 3, 0, []]);
   });
 
   it('returns allowlisted document metadata and normalizes foreign documents to 404', async () => {
@@ -169,6 +169,7 @@ class V50Database {
       this.diarySql = sql; this.diaryValues = values;
       return result<T>(this.fixture.diary ?? []);
     }
+    if (sql.includes('ORDER BY d.id FOR SHARE OF d')) return result<T>((values[2] as string[]).map(id=>({id})));
     if (sql.includes('FROM pet_schema.pet_documents')) return result<T>(this.fixture.document ? [this.fixture.document] : []);
     if (sql.includes('FROM pet_schema.pets')) {
       this.lastPetSql = sql; this.lastPetValues = values;
@@ -183,8 +184,8 @@ class V50Database {
       this.archiveValues = values;
       return result<T>([{ ...this.fixture.pet, archived_at: values[2] ? new Date('2026-07-14T13:00:00.000Z') : null, profile_version: 5 }]);
     }
-    if (sql.includes('INSERT INTO audit_schema.audit_log')) this.auditActions.push(values[1] as string);
-    return result<T>([]);
+    if (sql.includes('INSERT INTO audit_schema.audit_log')) { this.auditActions.push(values[1] as string); return result<T>([]); }
+    return this.query<T>(sql, values);
   }
 }
 

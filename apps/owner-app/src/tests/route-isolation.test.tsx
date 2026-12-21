@@ -19,7 +19,7 @@ it('contains direct protected-route entry with the real Expo Router when no auth
     '(app)/index': ProtectedSentinel,
   }, { initialUrl: '/(app)' });
 
-  await waitFor(() => expect(screen.getByLabelText('Публичный вход')).toBeTruthy());
+  await waitFor(() => expect(screen.getByRole('button',{name:'Найти клинику'})).toBeTruthy());
   expect(screen.queryByText('PROTECTED_OWNER_SENTINEL')).toBeNull();
   expect(router.getPathname()).not.toBe('/(app)');
 });

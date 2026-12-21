@@ -1,4 +1,9 @@
-import { useState } from 'react';
+import {ProfileScreen} from '@/home/ProfileScreen';
+import {router} from 'expo-router';
+import {OwnerNavigationProvider,type OwnerDestination} from '@/ui/OwnerLayout';
+import {OwnerHomeView} from '@/home/OwnerHomeView';
+import {ServiceDiscoveryScreen,type ServiceIntent} from '@/clinics/ServiceDiscoveryScreen';
+import { useEffect, useState } from 'react';
 import { Text, View } from 'react-native';
 import { useQuery } from '@tanstack/react-query';
 import { useSession } from '@/session/SessionProvider';
@@ -15,10 +20,10 @@ import type { AvailabilityHandoff } from '@/clinics/availability-api';
 import { BookingReviewScreen } from '@/booking/BookingReviewScreen';
 import { PetDiaryScreen } from '@/pets/PetDiaryScreen';
 import { MedicalSharingScreen } from '@/medical-sharing/MedicalSharingScreen';
-import { OwnerAppointmentsScreen, AppointmentCard } from '@/appointments/OwnerAppointmentsScreen';
+import { OwnerAppointmentsScreen } from '@/appointments/OwnerAppointmentsScreen';
 import { appointmentsApi } from '@/appointments/appointments-api';
 import {PetIdentity} from '@/ui/PetIdentity';
-import { Button, Card, Screen, StateMessage } from '@/ui/primitives';
+import { Button, StateMessage } from '@/ui/primitives';
 
 export default function AuthenticatedHomeScreen() {
   const {session}=useSession();
@@ -26,7 +31,15 @@ export default function AuthenticatedHomeScreen() {
 }
 function AuthorityScopedHome() {
   const [authorityGeneration,setAuthorityGeneration]=useState(()=>`${Date.now()}-${Math.random()}`);
+  const [serviceIntent,setServiceIntent]=useState<ServiceIntent|null>(null);
+  const [bookingEntry,setBookingEntry]=useState<'service'|'clinic'>('service');
+  const [bookingPetId,setBookingPetId]=useState<string|null>(null);
+  const [preferredPet,setPreferredPet]=useState<string|null>(null);
+  const [petOrigin,setPetOrigin]=useState<'profile'|'home'>('home');
+  const [profile,setProfile]=useState(false);
   const [openedClinic,setOpenedClinic]=useState<ClinicCatalogHandoff|null>(null);
+  const [rememberedService,setRememberedService]=useState<ClinicServiceHandoff|null>(null);
+  const [rememberedAvailability,setRememberedAvailability]=useState<AvailabilityHandoff|null>(null);
   const [selectedService,setSelectedService]=useState<ClinicServiceHandoff|null>(null);
   const [selectedAvailability,setSelectedAvailability]=useState<AvailabilityHandoff|null>(null);
   const [petIntent,setPetIntent]=useState<'BOOKING'|'DIARY'|null>(null);
@@ -38,38 +51,37 @@ function AuthorityScopedHome() {
   const pets = usePetJourney();
   const petQuery = useQuery({ queryKey: ['owner', session?.cacheScope, 'pets'], enabled: Boolean(session), queryFn: ({ signal }) => petApi.list(session!.opaqueCredential, signal) });
   const appointmentQuery = useQuery({ queryKey: ['owner', session?.cacheScope, 'appointments'], enabled: Boolean(session), queryFn: ({ signal }) => appointmentsApi.list(session!.opaqueCredential, signal) });
-  const home = () => { setOpenedClinic(null); setSelectedService(null); setSelectedAvailability(null); setPetIntent(null); setAppointments(null); setViewedPet(null); pets.cancel(); };
-  const book = () => { setAuthorityGeneration(`${Date.now()}-${Math.random()}`); home(); consumeResumedIntent(); setPetIntent('BOOKING'); pets.start(); };
+  useEffect(()=>{if(pets.continuedPetId)setPreferredPet(pets.continuedPetId);},[pets.continuedPetId]);
+  const home = () => { setPetOrigin('home');setProfile(false); setOpenedClinic(null); setSelectedService(null); setSelectedAvailability(null); setPetIntent(null); setAppointments(null); setViewedPet(null);setSharing(false); pets.cancel(); };
+  const book = (entry:'service'|'clinic'='service',petId:string|null=null) => { setBookingPetId(petId); setServiceIntent(null);setRememberedService(null);setRememberedAvailability(null);setBookingEntry(entry); setAuthorityGeneration(`${Date.now()}-${Math.random()}`); home(); consumeResumedIntent(); setPetIntent('BOOKING'); };
   const openAppointment = (holdId: string) => { home(); void appointmentQuery.refetch(); setAppointments({ holdId }); };
   const diaryPet = !petQuery.isError ? petQuery.data?.find(pet => pet.petId === viewedPet || petIntent === 'DIARY' && pet.petId === pets.continuedPetId) : undefined;
-  if(sharing)return <MedicalSharingScreen onBack={()=>setSharing(false)}/>;
-  if(appointments)return <OwnerAppointmentsScreen initialHoldId={appointments.holdId} petId={appointments.petId} onBack={home} onBook={book}/>;
-  if(diaryPet)return <PetDiaryScreen key={diaryPet.petId} petId={diaryPet.petId} petName={diaryPet.name} species={diaryPet.species} createdAt={diaryPet.createdAt} appointments={!appointmentQuery.isError?appointmentQuery.data:undefined} onBack={home} onSwitchPet={()=>{setViewedPet(null);setPetIntent('DIARY');pets.start();}} onAppointments={()=>{setAppointments({petId:diaryPet.petId});}} onBook={book}/>;
-  if(selectedAvailability&&pets.continuedPetId)return <BookingReviewScreen petId={pets.continuedPetId} context={selectedAvailability} authorityGeneration={authorityGeneration} onBack={()=>setSelectedAvailability(null)} onConflict={()=>{setSelectedAvailability(null);setSelectedService(null);}} onDone={()=>{home();void appointmentQuery.refetch();}} onOpenAppointment={openAppointment}/>;
-  if(selectedService)return <AvailabilityScreen key={`${authorityGeneration}:${selectedService.clinicId}:${selectedService.locationId}:${selectedService.serviceId}`} authorityGeneration={authorityGeneration} context={selectedService} onBack={()=>setSelectedService(null)} onContinue={setSelectedAvailability}/>;
-  if(openedClinic)return <ClinicServiceScreen key={`${session?.opaqueCredential}:${openedClinic.clinicId}:${openedClinic.locationId}`} clinic={openedClinic} onBack={()=>setOpenedClinic(null)} onContinue={setSelectedService}/>;
-  if(petIntent==='BOOKING'&&pets.continuedPetId)return <ClinicCatalogScreen onClose={pets.start} onOpenClinic={setOpenedClinic}/>;
-  if (pets.active) return <PetJourneyScreen />;
-  const next = !appointmentQuery.isError ? appointmentQuery.data?.filter(item => item.bucket !== 'HISTORY').sort((a,b) => a.startsAt.localeCompare(b.startsAt))[0] : undefined;
-  return <Screen title="VetHelp" footer={<View style={{flexDirection:'row',gap:12}}><View style={{flex:1}}><Button label="Записи" accessibilityLabel="Все мои записи" variant="secondary" onPress={()=>setAppointments({})}/></View><View style={{flex:1}}><Button label="Питомцы" accessibilityLabel="Управлять питомцами" variant="secondary" onPress={()=>{setPetIntent('DIARY');pets.start();}}/></View></View>}>
-    <Text style={{ fontSize: 16, lineHeight:24, color: '#52655e' }}>Питомцы, записи и результаты — всё под рукой.</Text>
-    {resumedIntent?.kind === 'START_BOOKING' ? <StateMessage kind="empty" title="Вход выполнен. Продолжите запись." action={<Button label="Продолжить запись" onPress={book}/>}/> : null}
-    {error === 'SESSION_CLEANUP_FAILED' ? <Text accessibilityRole="alert">Не удалось завершить выход. Повторите попытку.</Text> : null}
-    <Button label="Записать питомца" onPress={book}/>{!appointmentQuery.isError&&appointmentQuery.data?.some(item=>item.bucket==='REQUIRES_ACTION')?<Card><Text style={{fontWeight:'700'}}>Есть записи, требующие внимания</Text><Text>Проверьте предложения клиники и актуальный статус.</Text><Button label="Посмотреть записи" variant="secondary" onPress={()=>setAppointments({})}/></Card>:null}
-    <View style={{ gap: 12 }}><Text accessibilityRole="header" style={{ fontSize: 20, fontWeight: '600' }}>Ближайшая запись</Text>
-      {appointmentQuery.isPending ? <StateMessage kind="loading" title="Проверяем записи"/> : null}
-      {appointmentQuery.isError ? <StateMessage kind="error" title="Не удалось обновить ближайшую запись" action={<Button label="Обновить" variant="secondary" onPress={()=>{void appointmentQuery.refetch();}}/>}/> : null}
-      {next ? <AppointmentCard appointment={next} onPress={()=>openAppointment(next.holdId)}/> : appointmentQuery.isSuccess ? <Card><Text>Предстоящих записей пока нет. Выберите клинику и удобное время.</Text></Card> : null}
-
-    </View>
-    <View style={{ gap: 12 }}><Text accessibilityRole="header" style={{ fontSize: 20, fontWeight: '600' }}>Мои питомцы</Text>
-      {petQuery.isPending ? <StateMessage kind="loading" title="Загружаем питомцев"/> : null}
-      {petQuery.isError ? <StateMessage kind="error" title="Не удалось загрузить питомцев" action={<Button label="Повторить" onPress={()=>{void petQuery.refetch();}}/>}/> : null}
-      {!petQuery.isError ? petQuery.data?.slice(0,3).map(pet => <Card key={pet.petId}><View style={{ gap: 8 }}><PetIdentity name={pet.name} species={pet.species}/><Text style={{color:'#52655e'}}>Карточка, записи и опубликованные результаты</Text><Button label={`Карточка и дневник: ${pet.name}`} variant="secondary" onPress={()=>setViewedPet(pet.petId)}/></View></Card>) : null}
-      {petQuery.isSuccess && petQuery.data.length === 0 ? <StateMessage kind="empty" title="Добавьте первого питомца, чтобы записаться в клинику"/> : null}
-      {petQuery.isSuccess&&petQuery.data.length>3?<Text>Показаны 3 из {petQuery.data.length} питомцев. Все карточки доступны в разделе управления.</Text>:null}
-    </View>
-    <Button label="Доступ клиник к медицинским данным" variant="secondary" onPress={()=>setSharing(true)}/>
-    <Button label="Выйти" variant="ghost" onPress={()=>{void logout();}}/>
-  </Screen>;
+  const currentPet=!petQuery.isError?(petQuery.data?.find(p=>p.petId===preferredPet)??petQuery.data?.[0]):undefined;
+  const active:OwnerDestination=profile?'profile':appointments?'bookings':diaryPet||petIntent==='DIARY'?'health':petIntent==='BOOKING'||openedClinic||selectedService||selectedAvailability?'book':'home';
+  function renderContent(){
+  if(profile)return <ProfileScreen feedback={error==='SESSION_CLEANUP_FAILED'?<Text accessibilityRole="alert">Не удалось завершить выход. Повторите попытку.</Text>:undefined} onBack={home} onPets={()=>{setPetOrigin('profile');setProfile(false);setPetIntent('DIARY');pets.start();}} onBookings={()=>{setProfile(false);setAppointments({});}} onSharing={()=>{setProfile(false);setSharing(true);}} onLogout={()=>{void logout();}}/>;
+  if(sharing)return <MedicalSharingScreen onBack={()=>{setSharing(false);setProfile(true);}}/>;
+  if(appointments)return <OwnerAppointmentsScreen initialHoldId={appointments.holdId} petId={appointments.petId} onBack={home} onBook={()=>book()}/>;
+  if(diaryPet)return <PetDiaryScreen initialSection="profile" key={diaryPet.petId} petId={diaryPet.petId} petName={diaryPet.name} species={diaryPet.species} createdAt={diaryPet.createdAt} appointments={!appointmentQuery.isError?appointmentQuery.data:undefined} onBack={petOrigin==='profile'?()=>{setViewedPet(null);setPetIntent(null);pets.cancel();setProfile(true);}:home} onSwitchPet={()=>{setViewedPet(null);setPetIntent('DIARY');pets.start();}} onAppointments={()=>{setAppointments({petId:diaryPet.petId});}} onBook={()=>book('service',diaryPet.petId)}/>;
+  if(selectedAvailability)return <BookingReviewScreen availablePets={!petQuery.isError?petQuery.data??[]:[]} onPetChange={setBookingPetId} petId={!petQuery.isError?(bookingPetId??(petQuery.data?.length===1?petQuery.data[0].petId:null)):null} context={selectedAvailability} authorityGeneration={authorityGeneration} onBack={()=>setSelectedAvailability(null)} onConflict={()=>setSelectedAvailability(null)} onDone={()=>{home();void appointmentQuery.refetch();}} onOpenAppointment={openAppointment}/>;
+  if(selectedService)return <AvailabilityScreen backLabel={serviceIntent?"Назад к клиникам":"Назад к услугам"} petSpecies={petQuery.data?.find(p=>p.petId===(bookingPetId||pets.continuedPetId))?.species} petName={petQuery.data?.find(p=>p.petId===(bookingPetId||pets.continuedPetId))?.name} key={`${authorityGeneration}:${selectedService.clinicId}:${selectedService.locationId}:${selectedService.serviceId}`} authorityGeneration={authorityGeneration} context={selectedService} initialSelection={rememberedAvailability??undefined} onSelectionChange={value=>setRememberedAvailability(value??null)} onBack={()=>{setSelectedService(null);if(serviceIntent)setOpenedClinic(null);}} onContinue={value=>{setRememberedAvailability(value);setSelectedAvailability(value);}}/>;
+  if(openedClinic)return <ClinicServiceScreen key={`${session?.opaqueCredential}:${openedClinic.clinicId}:${openedClinic.locationId}`} clinic={openedClinic} petSpecies={petQuery.data?.find(p=>p.petId===(bookingPetId||pets.continuedPetId))?.species} initialServiceId={rememberedService?.clinicId===openedClinic.clinicId&&rememberedService?.locationId===openedClinic.locationId?rememberedService.serviceId:serviceIntent?.offers.find(o=>o.clinicId===openedClinic.clinicId&&o.locationId===openedClinic.locationId)?.serviceId} onBack={()=>setOpenedClinic(null)} onContinue={value=>{if(value.clinicId!==rememberedService?.clinicId||value.locationId!==rememberedService?.locationId||value.serviceId!==rememberedService?.serviceId)setRememberedAvailability(null);setRememberedService(value);setSelectedService(value);}}/>;
+  if(petIntent==='BOOKING'){if(bookingEntry==='service'&&!serviceIntent)return <ServiceDiscoveryScreen petName={petQuery.data?.find(p=>p.petId===(bookingPetId||pets.continuedPetId))?.name} onBack={home} onClinicFirst={()=>setBookingEntry('clinic')} onSelect={setServiceIntent}/>;return <ClinicCatalogScreen petSpecies={petQuery.data?.find(p=>p.petId===(bookingPetId||pets.continuedPetId))?.species} petName={petQuery.data?.find(p=>p.petId===(bookingPetId||pets.continuedPetId))?.name} serviceIntent={serviceIntent??undefined} onClose={()=>{if(bookingEntry==='service')setServiceIntent(null);else home();}} onOpenClinic={value=>{setOpenedClinic(value);const offer=serviceIntent?.offers.find(o=>o.clinicId===value.clinicId&&o.locationId===value.locationId);if(offer){if(offer.serviceId!==rememberedService?.serviceId||offer.locationId!==rememberedService?.locationId)setRememberedAvailability(null);setRememberedService(offer);setSelectedService(offer);}}}/>;}
+  if (pets.active) return <PetJourneyScreen intent={petIntent==='DIARY'?'health':'booking'} backLabel={petOrigin==='profile'?'Назад в профиль':undefined} onBack={petOrigin==='profile'?()=>{pets.cancel();setPetIntent(null);setProfile(true);}:undefined}/>;
+  const selectedPet=!petQuery.isError?(petQuery.data?.find(p=>p.petId===preferredPet)??petQuery.data?.[0]):undefined;
+  const next = !appointmentQuery.isError ? appointmentQuery.data?.filter(item => item.bucket !== 'HISTORY' && item.state === 'CONFIRMED' && item.pet.id === selectedPet?.petId).sort((a,b) => a.startsAt.localeCompare(b.startsAt))[0] : undefined;
+  const openPets=()=>{setPetOrigin('home');setPetIntent('DIARY');pets.start();};
+  return <OwnerHomeView onExplore={()=>router.push('/(app)/explore')} appointmentsReady={appointmentQuery.isSuccess&&!appointmentQuery.isError} pending={!appointmentQuery.isError?appointmentQuery.data?.find(item=>item.bucket!=='HISTORY'&&item.state==='MANUAL_CONFIRM_PENDING'&&item.pet.id===selectedPet?.petId):undefined} pet={selectedPet} next={!appointmentQuery.isError?next:undefined} onPets={openPets} onBook={()=>book()} onClinics={()=>book('clinic')} onProfile={()=>{setPetOrigin('home');if(selectedPet)setViewedPet(selectedPet.petId);else openPets();}} onOpenAppointment={()=>{if(next)openAppointment(next.holdId);}} onAppointments={()=>setAppointments({})}
+    feedback={<>
+      {resumedIntent?.kind==='START_BOOKING'?<StateMessage kind="empty" title="Вход выполнен. Продолжите запись." action={<Button label="Продолжить запись" onPress={()=>book()}/>}/>:null}
+      {error==='SESSION_CLEANUP_FAILED'?<Text accessibilityRole="alert">Не удалось завершить выход. Повторите попытку.</Text>:null}
+      {appointmentQuery.isPending?<StateMessage kind="loading" title="Проверяем записи"/>:null}
+      {appointmentQuery.isError?<StateMessage kind="error" title="Не удалось обновить ближайшую запись" action={<Button label="Обновить" onPress={()=>{void appointmentQuery.refetch();}}/>}/>:null}
+      {!appointmentQuery.isError&&appointmentQuery.data?.some(item=>item.bucket==='REQUIRES_ACTION')?<View style={{gap:8}}><Text style={{fontWeight:'600'}}>Есть записи, требующие внимания</Text><Button label="Посмотреть записи" variant="ghost" onPress={()=>setAppointments({})}/></View>:null}
+    </>}
+    petFeedback={<>{petQuery.isPending?<StateMessage kind="loading" title="Загружаем питомцев"/>:null}{petQuery.isError?<StateMessage kind="error" title="Не удалось загрузить питомцев" action={<Button label="Повторить" onPress={()=>{void petQuery.refetch();}}/>}/>:null}</>}
+    emptyPet={petQuery.isSuccess?<StateMessage kind="empty" title="Сохраните питомца для личной истории здоровья" action={<Button label="Добавить питомца" variant="secondary" onPress={openPets}/>}/>:null}
+  />;
+  }
+  return <OwnerNavigationProvider value={{active,discoveryActive:bookingEntry==='clinic'?'clinics':'services',onClinics:()=>book('clinic'),onServices:()=>book(),onHome:home,onBook:()=>book(),onBookings:()=>{home();void appointmentQuery.refetch();setAppointments({});},onHealth:()=>{home();if(currentPet)setViewedPet(currentPet.petId);else{setPetIntent('DIARY');pets.start();}},onProfile:()=>{home();setProfile(true);}}}>{renderContent()}</OwnerNavigationProvider>;
 }

@@ -1,136 +1,95 @@
-import { useState, type PropsWithChildren, type ReactNode } from "react";
+import {ownerDesign as o,ownerButtonPalette} from './owner-design';
+import { useId, useState, type PropsWithChildren, type ReactNode } from "react";
 import {
   ActivityIndicator,
+  Platform,
   Modal,
   Pressable,
   ScrollView,
   Text,
   TextInput,
   View,
+  useWindowDimensions,
   type TextInputProps,
 } from "react-native";
+import Head from 'expo-router/head';
+import {designTokens as d} from './owner-theme';
 import { uiTokens } from "./tokens";
 
-export function Screen({ children, title, onBack, backLabel = "Назад", backDisabled = false, step, footer }: PropsWithChildren<{
-  title: string; onBack?(): void; backLabel?: string; backDisabled?: boolean; step?: string; footer?: ReactNode;
-}>) {
-  return <View style={{ flex: 1, backgroundColor: uiTokens.color.canvas }}>
-    {onBack ? <View style={{ paddingHorizontal: 16, paddingTop: 8, borderBottomWidth: 1, borderColor: uiTokens.color.subtleBorder, backgroundColor: '#ffffff' }}>
-      <View style={{ alignSelf: 'flex-start' }}><Button label={backLabel} variant="ghost" disabled={backDisabled} onPress={onBack}/></View>
-    </View> : null}
-    <ScrollView accessibilityLabel={title} keyboardShouldPersistTaps="handled" style={{ flex: 1 }} contentContainerStyle={{ width: '100%', maxWidth: 720, alignSelf: 'center', padding: uiTokens.spacing.xl, gap: uiTokens.spacing.lg, paddingBottom: 32 }}>
-      {step ? <Text style={{ color: uiTokens.color.muted, fontSize: 13, fontWeight: '600' }}>{step}</Text> : null}
-      <Header title={title}/>{children}
-    </ScrollView>
-    {footer ? <View style={{ backgroundColor: '#ffffff', borderTopWidth: 1, borderColor: uiTokens.color.subtleBorder, padding: 16, paddingBottom: 24 }}><View style={{ width: '100%', maxWidth: 680, alignSelf: 'center', gap: 8 }}>{footer}</View></View> : null}
-  </View>;
-}
-export function Button({
-  label,
-  accessibilityLabel,
-  onPress,
-  disabled = false,
-  variant = "primary",
-}: {
-  label: string;
-  accessibilityLabel?: string;
-  onPress(): void;
-  disabled?: boolean;
-  variant?: "primary" | "secondary" | "ghost";
-}) {
-  const [focused, setFocused] = useState(false);
-  const quiet = variant !== "primary";
-  const outlined = variant === "secondary";
-  return (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={accessibilityLabel ?? label}
-      accessibilityState={{ disabled }}
-      disabled={disabled}
-      onPress={onPress}
-      onFocus={() => setFocused(true)}
-      onBlur={() => setFocused(false)}
-      style={({ pressed }) => ({
-        opacity: pressed ? 0.8 : 1,
-        minHeight: 48,
-        justifyContent: "center",
-        paddingHorizontal: 16,
-        paddingVertical: 12,
-        borderWidth: 2,
-        borderColor: focused ? "#073e32" : outlined ? uiTokens.color.primary : "transparent",
-        borderRadius: uiTokens.radius.card,
-        backgroundColor: disabled
-          ? uiTokens.color.disabled
-          : quiet
-            ? "transparent"
-            : uiTokens.color.primary,
-      })}
-    >
-      <Text
-        style={{
-          color:
-            disabled || !quiet
-              ? uiTokens.color.onPrimary
-              : uiTokens.color.primary,
-          textAlign: "center",
-          ...uiTokens.typography.action,
-        }}
-      >
-        {label}
-      </Text>
-    </Pressable>
-  );
+export {OwnerScaffold as Screen} from './OwnerLayout';
+
+export function Button({label,accessibilityLabel,onPress,disabled=false,variant='primary',size='medium',loading=false}:{label:string;accessibilityLabel?:string;onPress():void;disabled?:boolean;variant?:'primary'|'secondary'|'tertiary'|'ghost'|'destructive';size?:'small'|'medium'|'large';loading?:boolean}){
+ const [focused,setFocused]=useState(false),{width}=useWindowDimensions();
+ const desktop=width>=d.layout.desktop,locked=disabled||loading,quiet=variant==='ghost'||variant==='tertiary',destructive=variant==='destructive',outlined=variant==='secondary'||destructive;
+ const palette=ownerButtonPalette(variant,locked);
+ const height=desktop?o.control[size]:Math.max(o.control.medium,o.control[size]);
+ return <Pressable accessibilityRole="button" accessibilityLabel={accessibilityLabel??label} accessibilityState={{disabled:locked,busy:loading}} disabled={locked} onPress={onPress} onFocus={()=>setFocused(true)} onBlur={()=>setFocused(false)} style={({pressed})=>({alignSelf:desktop?'flex-start':'stretch',maxWidth:'100%',opacity:pressed?.85:1,minHeight:height,minWidth:height,justifyContent:'center',paddingHorizontal:size==='small'?d.space.control:d.space.component,paddingVertical:size==='small'?d.space.micro:d.space.tight,borderWidth:1,borderColor:focused?d.color.focus:outlined?(destructive?d.color.error:d.color.border):'transparent',borderRadius:d.radius.control,backgroundColor:palette.background,...(Platform.OS==='web'&&!locked&&!quiet?{boxShadow:variant==='primary'?'0 4px 10px #08487820':'0 2px 7px #08487808'}:{})})}>
+  <View style={{flexDirection:'row',alignItems:'center',justifyContent:'center',gap:d.space.tight}}>{loading?<ActivityIndicator size="small" color={palette.spinner}/>:null}<Text style={{fontSize:d.type.label.size,lineHeight:d.type.label.line,fontWeight:d.type.label.weight,textAlign:'center',color:palette.foreground}}>{label}</Text></View>
+ </Pressable>;
 }
 export function Field({
   label,
   error,
   ...props
 }: TextInputProps & { label: string; error?: string }) {
+  const fieldId=useId();const {width}=useWindowDimensions();
   return (
     <View style={{ gap: uiTokens.spacing.xs }}>
-      <Text>{label}</Text>
+      <Text nativeID={`${fieldId}-label`} style={{fontSize:d.type.label.size,lineHeight:d.type.label.line,color:d.color.ink}}>{label}</Text>
       <TextInput
         accessibilityLabel={label}
+        nativeID={fieldId}
+        accessibilityHint={error}
+        {...(Platform.OS==='web'?{'aria-describedby':error?`${fieldId}-error`:undefined,'aria-invalid':Boolean(error)}:{})}
         {...props}
         style={{
           borderWidth: 1,
           borderColor: error ? uiTokens.color.critical : uiTokens.color.border,
           borderRadius: uiTokens.radius.control,
-          padding: uiTokens.spacing.md,
-          minHeight: 48, fontSize: 16, color: uiTokens.color.ink, backgroundColor: "#ffffff",
+          paddingHorizontal:d.space.control,paddingVertical:d.space.tight,
+          minHeight:width>=d.layout.desktop?o.control.medium:o.control.large, fontSize:d.type.body.size,lineHeight:d.type.body.line, color: uiTokens.color.ink, backgroundColor:props.editable===false?d.color.canvas:d.color.surface,
         }}
       />
-      {error ? <Text accessibilityRole="alert">{error}</Text> : null}
+      {error ? <Text nativeID={`${fieldId}-error`} accessibilityRole="alert" style={{color:d.color.error}}>{error}</Text> : null}
     </View>
   );
 }
 export function Card({
   children,
+  accessibilityLabel,
   selected = false,
   disabled = false,
   onPress,
+  expanded,
+  pressed,
   compact = false,
+  row = false,
   role = "radio",
 }: PropsWithChildren<{
+  accessibilityLabel?:string;
   selected?: boolean;
   disabled?: boolean;
   onPress?: () => void;
+  expanded?: boolean;
+  pressed?: boolean;
   compact?: boolean;
+  row?: boolean;
   role?: "radio" | "button";
 }>) {
   const [focused, setFocused] = useState(false);
   const body = (
     <View
       style={{
-        padding: compact ? 12 : 16,
+        padding:compact?d.space.control:d.space.component,
         gap: uiTokens.spacing.sm,
-        backgroundColor: "#ffffff",
-        opacity: disabled ? 0.55 : 1,
-        borderWidth: 2,
-        borderColor: focused ? "#073e32" : selected
+        backgroundColor: selected ? uiTokens.color.soft : disabled ? d.color.canvas : d.color.surface,
+        opacity: 1,
+        borderWidth: 1,
+        borderColor: focused ? d.color.focus : selected
           ? uiTokens.color.primary
           : uiTokens.color.subtleBorder,
-        borderRadius: uiTokens.radius.card,
+        borderRadius: row ? 0 : uiTokens.radius.card,
+        ...(row?{borderTopWidth:0,borderLeftWidth:0,borderRightWidth:0,borderBottomColor:d.color.border}:{}),
       }}
     >
       {children}
@@ -138,8 +97,13 @@ export function Card({
   );
   return onPress ? (
     <Pressable
+      {...(Platform.OS==='web'&&role==='radio'?{onKeyDown:(event:{key:string;preventDefault():void})=>{if(event.key===' '||event.key==='Enter'){event.preventDefault();if(!disabled)onPress();}}}:{})}
       accessibilityRole={role}
-      accessibilityState={{ selected, disabled }}
+      aria-expanded={expanded}
+      aria-pressed={pressed}
+        accessibilityLabel={accessibilityLabel}
+      accessibilityState={{...(role==='radio'?{checked:selected}:{}),...(expanded===undefined?{}:{expanded}),...(Platform.OS!=='web'&&pressed!==undefined?{selected:pressed}:{}),disabled}}
+      aria-checked={role==='radio'?selected:undefined}
       disabled={disabled}
       onPress={onPress}
       onFocus={() => setFocused(true)}
@@ -152,8 +116,8 @@ export function Card({
   );
 }
 export function StatusBadge({ label, tone = 'neutral' }: { label: string; tone?: 'info' | 'success' | 'warning' | 'danger' | 'neutral' }) {
-  const colors = { info: ['#eaf2ff', '#17437a'], success: ['#e6f2ee', '#126b5b'], warning: ['#f3edff', '#65409c'], danger: ['#feecec', '#a61b1b'], neutral: ['#eef1f4', '#425466'] };
-  return <Text accessibilityRole="text" style={{ alignSelf: "flex-start", backgroundColor: colors[tone][0], color: colors[tone][1], borderRadius: 16, paddingHorizontal: 12, paddingVertical: 6, fontWeight: "600" }}>{label}</Text>;
+  const colors={info:[d.color.infoSurface,d.color.info],success:[d.color.successSurface,d.color.success],warning:[d.color.warningSurface,d.color.warning],danger:[d.color.errorSurface,d.color.error],neutral:[d.color.degradedSurface,d.color.degraded]};
+  return <Text accessibilityRole="text" style={{ alignSelf: "flex-start", backgroundColor: colors[tone][0], color: colors[tone][1], borderRadius: 7, paddingHorizontal: 8, paddingVertical: 5, fontSize:d.type.caption.size, fontWeight: "600" }}>{label}</Text>;
 }
 export function Header({ title }: { title: string }) {
   return (
@@ -174,7 +138,7 @@ export function ListRow({
   onPress(): void;
 }) {
   return (
-    <Card selected={selected} onPress={onPress}>
+    <Card row compact selected={selected} onPress={onPress}>
       <Text style={{ fontWeight: "600" }}>{title}</Text>
       {subtitle ? <Text>{subtitle}</Text> : null}
     </Card>
@@ -204,10 +168,10 @@ export function StateMessage({
           ? "alert"
           : undefined
       }
-      style={{ gap: uiTokens.spacing.sm, padding: 16, borderRadius: 12, backgroundColor: kind === "error" || kind === "conflict" || kind === "forbidden" ? "#fff0f0" : "#eaf2ef" }}
+      style={{ gap: uiTokens.spacing.sm, padding: 16, borderRadius: 12, backgroundColor: kind === "error" || kind === "conflict" || kind === "forbidden" ? d.color.errorSurface : d.color.canvas }}
     >
       {kind === "loading" || kind === "submitting" ? (
-        <ActivityIndicator />
+        <View style={{ gap: 10 }}><ActivityIndicator accessibilityLabel={title} /><View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" aria-hidden style={{ gap: 8 }}>{["86%", "64%", "74%"].map(width => <View key={width} style={{ width: width as `${number}%`, height: 12, borderRadius: 6, backgroundColor: d.color.border }} />)}</View></View>
       ) : null}
       <Text>{title}</Text>
       {action}

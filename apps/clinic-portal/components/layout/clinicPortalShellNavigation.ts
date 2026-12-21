@@ -4,23 +4,23 @@ export type ClinicShellNavigationItem = {
   href: string;
   ariaLabel: string;
   capability: string;
-  icon: string;
+  icon: 'home' | 'list' | 'clock' | 'calendar' | 'users' | 'file';
 };
 
 const workspaceCapabilities = ['booking.queue.read', 'appointment.registry.read', 'schedule.read', 'clinical.visit.workspace.read', 'quality.read'] as const;
-const homeNavigation: ClinicShellNavigationItem = { label: 'Главная', shortLabel: 'Главная', href: '', ariaLabel: 'Открыть рабочее пространство', capability: 'workspace.presentation', icon: 'Г' };
+const homeNavigation: ClinicShellNavigationItem = { label: 'Главная', shortLabel: 'Главная', href: '', ariaLabel: 'Открыть рабочее пространство', capability: 'workspace.presentation', icon: 'home' };
 
 const receptionNavigation: readonly ClinicShellNavigationItem[] = [
-  { label: 'Очередь', shortLabel: 'Очередь', href: 'queue', ariaLabel: 'Открыть очередь записей', capability: 'booking.queue.read', icon: 'О' },
-  { label: 'Записи', shortLabel: 'Записи', href: 'appointments', ariaLabel: 'Открыть записи', capability: 'appointment.registry.read', icon: 'З' },
-  { label: 'Расписание', shortLabel: 'Слоты', href: 'schedule', ariaLabel: 'Открыть расписание', capability: 'schedule.read', icon: 'Р' },
-  { label: 'Пациенты', shortLabel: 'Пациенты', href: 'patients', ariaLabel: 'Открыть реестр пациентов', capability: 'patient.admin.read', icon: 'П' },
-  { label: 'Качество', shortLabel: 'Качество', href: 'quality', ariaLabel: 'Открыть панель качества', capability: 'quality.read', icon: 'К' },
+  { label: 'Очередь', shortLabel: 'Очередь', href: 'queue', ariaLabel: 'Открыть очередь записей', capability: 'booking.queue.read', icon: 'list' },
+  { label: 'Записи', shortLabel: 'Записи', href: 'appointments', ariaLabel: 'Открыть записи', capability: 'appointment.registry.read', icon: 'clock' },
+  { label: 'Расписание', shortLabel: 'Слоты', href: 'schedule', ariaLabel: 'Открыть расписание', capability: 'schedule.read', icon: 'calendar' },
+  { label: 'Пациенты', shortLabel: 'Пациенты', href: 'patients', ariaLabel: 'Открыть реестр пациентов', capability: 'patient.admin.read', icon: 'users' },
+  { label: 'Качество', shortLabel: 'Качество', href: 'quality', ariaLabel: 'Открыть панель качества', capability: 'quality.read', icon: 'list' },
 ] as const;
 
 const veterinarianNavigation: readonly ClinicShellNavigationItem[] = [
-  { label: 'Приёмы филиала', shortLabel: 'Приёмы', href: 'vet/visits', ariaLabel: 'Открыть приёмы врача', capability: 'clinical.visit.workspace.read', icon: 'П' },
-  { label: 'Расписание', shortLabel: 'Слоты', href: 'schedule', ariaLabel: 'Открыть расписание', capability: 'schedule.read', icon: 'Р' },
+  { label: 'Приёмы филиала', shortLabel: 'Приёмы', href: 'vet/visits', ariaLabel: 'Открыть приёмы врача', capability: 'clinical.visit.workspace.read', icon: 'file' },
+  { label: 'Расписание', shortLabel: 'Слоты', href: 'schedule', ariaLabel: 'Открыть расписание', capability: 'schedule.read', icon: 'calendar' },
 ] as const;
 
 const receptionRoles = new Set(['CLINIC_RECEPTIONIST', 'CLINIC_ADMIN']);

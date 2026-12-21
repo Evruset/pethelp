@@ -1,0 +1,17 @@
+# Operational UX principles —1.0.0
+These are requirements/hypotheses, not completed research. Gates test observable behavior; no automated result substitutes for participants or PO acceptance.
+
+| Principle | Purpose / user problem | Required behavior | Positive example | Anti-pattern | Verification |
+|---|---|---|---|---|---|
+| Clarity before decoration | Understand the task despite stress | Task heading, real context and next action precede decoration | Clinic/service/time before explanation | Hero image obscures selected branch | At390 and200%, identify task/context/action from rendered screen |
+| One obvious primary action | Avoid competing commands | One primary per task; secondary navigation quiet | Send request; back secondary | Two dominant Send/Create buttons | Count enabled primary commands per task, including sticky regions |
+| Recognition over recall | Avoid memorizing names/time | Persist selection and show patient/branch/visit | Review exact selected slot | Require user to retype appointment ID | Back→forward retains authorized context; long names wrap |
+| Progressive disclosure | Minimize initial cognitive burden | Secondary details expand without hiding essential conditions | Price conditions adjacent; optional filters | Conceal mandatory costs under unrelated help | Essential price/status consequences visible before send |
+| Control/reversibility | Avoid accidental commitment | Back/cancel preserve safe draft; supported undo only | Dismiss registration without cancellation | Invent Undo after irreversible publication | Cancel dialog makes0 commands; return focus to trigger |
+| Prevent errors | Avoid wrong slot/patient | Fresh slot/version check, explicit identity, locks | Verify exact patient before publish | Duplicate enabled submit while busy | Double activation→one flight; stale response cannot overwrite newer context |
+| Transparent status | Distinguish dispatch from completion | Submitting/unknown/pending/confirmed separate | Amber pending until server confirms | Green Success after fetch dispatch | Inject unknown/409/network; no confirmed message without authoritative DTO |
+| Minimal collection | Reduce effort/privacy exposure | Only contracted guest fields; optional extras omitted | Contact/pet/species/acknowledgement | Require medical upload/OTP to browse | Guest completes without normal account/pet; no PII telemetry |
+| Accurate information | Avoid false trust | Provenance/time/unavailable labels; no fabricated facts | Informational1200RUB, final cost not promised | Fake rating/diagnosis/photo | Compare rendered facts with authorized DTO; absent fields stay absent |
+| Accessible by default | Reach every action | ≥44 targets, names, keyboard/focus/error links/zoom | Space toggles guest checkbox | Focusable control with no activation | Manual keyboard plus Axe; native AT NOT_VERIFIED until actual execution |
+| Consistent, role efficient | Avoid arbitrary interface forks | Same semantics/tokens; consumer and dense operational templates differ | Clinic journal table vs Owner cards | Force clinical workspace into narrow consumer column | Workspace aligns after sidebar at1920; dense rows remain ≥44 |
+| Value before registration | Remove needless commitment | Public discovery/guest request before optional account | No now leaves request valid | Modal login blocks service catalog | Anonymous both discovery paths and request/result; no silent claim |

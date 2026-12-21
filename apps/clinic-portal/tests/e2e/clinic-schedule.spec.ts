@@ -11,7 +11,7 @@ const slotId = '55555555-5555-4555-8555-555555555555';
 const serviceId = '66666666-6666-4666-8666-666666666666';
 const staffId = '77777777-7777-4777-8777-777777777777';
 const resourceId = '88888888-8888-4888-8888-888888888888';
-const mockBackendPort = 3212;
+const mockBackendPort = Number(process.env.CLINIC_PORTAL_MOCK_PORT ?? 3212);
 const jwtSecret = 'clinic-e2e-secret-at-least-32-bytes';
 
 let server: Server;
@@ -56,6 +56,8 @@ test('RECEPTION and CLINIC_ADMIN cannot complete an appointment from the schedul
   for (const role of ['CLINIC_RECEPTIONIST', 'CLINIC_ADMIN']) {
     await addClinicSession(context, baseURL, [role]);
     await page.goto(`/clinics/${clinicId}/locations/${locationId}/schedule`);
+    await expect(page.getByText('Показано окон: 0', { exact: true })).toBeVisible();
+    await page.getByLabel('Дата расписания',{exact:true}).fill('2026-06-29');
     await expect(slotRow(page)).toContainText('Заполнен');
     await expect(slotRow(page).getByRole('button', { name: 'Закрыть приём' })).toHaveCount(0);
     await expect(page.getByRole('dialog', { name: 'Закрыть приём' })).toHaveCount(0);
@@ -85,11 +87,14 @@ test('product batch: day/week browsing, filtering and mobile keyboard controls',
  schedule.staff.push({...schedule.staff[0],id:'99999999-9999-4999-8999-999999999999',displayName:'Другой врач'});
  await page.setViewportSize({width:390,height:844});
  await page.goto(`/clinics/${clinicId}/locations/${locationId}/schedule`);
- const list=page.getByRole('table',{name:'Приёмы и свободные окна'});const settings=page.getByRole('heading',{name:'Настройки расписания филиала'});
+ await expect(page.getByText('Показано окон: 0', { exact: true })).toBeVisible();
+ await page.getByLabel('Дата расписания',{exact:true}).fill('2026-06-29');
+ const list=page.getByRole('table',{name:'Приёмы и свободные окна'});const settings=page.locator('#schedule-config > summary');
  expect((await list.boundingBox())!.y).toBeLessThan((await settings.boundingBox())!.y);
  await page.getByLabel('Фильтр по врачу').selectOption('99999999-9999-4999-8999-999999999999');
  await expect(page.getByText('В выбранном периоде и с этими фильтрами окон нет.')).toBeVisible();
  await page.getByLabel('Фильтр по врачу').selectOption('');
+ await page.getByRole('button',{name:'Неделя',exact:true}).click();
  const dayRequest=page.waitForRequest(request=>request.url().includes('/schedule/slots?') && request.method()==='GET');
  await page.getByRole('button',{name:'День',exact:true}).click();
  const dayUrl=new URL((await dayRequest).url());
@@ -101,6 +106,8 @@ test('product batch: day/week browsing, filtering and mobile keyboard controls',
 });
 test('product batch: failed refresh hides old actionable slots and safely recovers', async ({page,context,baseURL})=>{
  await addClinicSession(context,baseURL,['CLINIC_ADMIN']);await page.goto(`/clinics/${clinicId}/locations/${locationId}/schedule`);
+ await expect(page.getByText('Показано окон: 0', { exact: true })).toBeVisible();
+ await page.getByLabel('Дата расписания',{exact:true}).fill('2026-06-29');
  await page.route('**/api/clinic/**/schedule/slots?**',route=>route.abort());
  await page.getByRole('button',{name:'Обновить',exact:true}).click();
  await expect(page.getByText('Расписание недоступно. Нажмите «Обновить».')).toBeVisible();
@@ -116,6 +123,7 @@ test('product batch: rejects a foreign-scope refresh without retaining actionabl
 });
 test('product batch: an older date response cannot overwrite the current week',async({page,context,baseURL})=>{
  await addClinicSession(context,baseURL,['CLINIC_ADMIN']);await page.goto(`/clinics/${clinicId}/locations/${locationId}/schedule`);
+ await page.getByRole('button',{name:'Неделя',exact:true}).click();await expect(page.getByRole('table',{name:'Приёмы и свободные окна'})).toBeVisible();
  let release!:()=>void,started!:()=>void,done!:()=>void;const blocked=new Promise<void>(resolve=>{release=resolve;}),oldStarted=new Promise<void>(resolve=>{started=resolve;}),oldDone=new Promise<void>(resolve=>{done=resolve;});let reads=0;
  await page.route('**/api/clinic/**/schedule/slots?**',async route=>{const old=++reads===1;if(old){started();await blocked;}const payload={...schedule,slots:schedule.slots.map(slot=>({...slot,service:slot.service?{...slot.service,displayName:old?'Старый день':'Текущая неделя'}:null}))};try{await route.fulfill({json:payload});}catch{/* The superseded request was aborted. */}finally{if(old)done();}});
  await page.getByRole('button',{name:'День',exact:true}).click();await oldStarted;await expect(page.getByTestId(`schedule-slot-${slotId}`)).toHaveCount(0);

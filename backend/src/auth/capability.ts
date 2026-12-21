@@ -5,6 +5,11 @@ import { JwtPayload, Role } from './auth.types';
  * attributes; application services authorize capabilities plus resource scope.
  */
 export enum Capability {
+  DOCUMENT_RESTRICT = 'medical.document.restrict',
+  DOCUMENT_RESTRICTION_METADATA = 'medical.document.read-restriction-metadata',
+  CLINICAL_INCIDENT_REPORT = 'clinical.incident.report',
+  CLINICAL_INCIDENT_RESTRICT = 'clinical.incident.restrict',
+  CLINICAL_INCIDENT_METADATA = 'clinical.incident.read-metadata',
   MEDICAL_SHARED_DATA_READ = 'medical.shared-data.read',
   CLINICAL_VISIT_COMPLETE = 'clinical.visit.complete',
   CLINICAL_VISIT_WORKSPACE_READ = 'clinical.visit.workspace.read',
@@ -30,7 +35,7 @@ const ROLE_CAPABILITIES: Readonly<Partial<Record<Role, readonly Capability[]>>> 
   [Role.SECURITY_AUDITOR]: [Capability.OPS_SLO_SNAPSHOT_READ],
 };
 
-export type CapabilityResource = {
+export type CapabilityResource = {aggregateType:'document.incident';clinicId:string;locationId:string;documentId:string} | {aggregateType:'clinical.incident';clinicId:string;locationId:string;visitId:string} | {
   aggregateType: 'medical.share' | 'booking.queue' | 'appointment.registry' | 'patient.registry' | 'patient.local-profile' | 'booking.hold' | 'booking.hold.replay' | 'clinical.visit' | 'clinical.visit.workspace' | 'quality.dashboard' | 'schedule.slots';
   clinicId?: string;
   locationId: string;

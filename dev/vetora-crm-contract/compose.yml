@@ -1,0 +1,34 @@
+services:
+  postgres:
+    environment:
+      POSTGRES_DB: vetora_crm_contract_isolated
+      POSTGRES_USER: vetora_crm_test
+      POSTGRES_PASSWORD: local-vetora-crm-only
+    ports: !reset []
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U vetora_crm_test -d vetora_crm_contract_isolated"]
+  backend:
+    command: >-
+      sh -c "npm ci --ignore-scripts &&
+      npx --no-install node-pg-migrate up --migrations-dir migrations/node-pg
+      --migrations-schema public --migrations-table schema_migrations --single-transaction &&
+      node -e \"setInterval(() => {}, 60000)\""
+    depends_on: !override
+      postgres:
+        condition: service_healthy
+    ports: !reset []
+    healthcheck:
+      disable: true
+    volumes: !override
+      - ./:/workspace:ro
+      - vethelp-backend-node-modules:/workspace/backend/node_modules
+    environment:
+      NODE_ENV: test
+      DATABASE_URL: postgres://vetora_crm_test:local-vetora-crm-only@postgres:5432/vetora_crm_contract_isolated
+      MVP_SCOPE_PROFILE: PILOT_V1
+      WORKERS_ENABLED: "false"
+      HOLD_EXPIRATION_ENABLED: "false"
+      VETHELP_CLINIC_APPOINTMENTS_REGISTRY: "true"
+      FEATURE_EMERGENCY_OPS: "false"
+      FEATURE_MIS_INTEGRATION: "false"
+      FEATURE_ONLINE_PAYMENTS: "false"

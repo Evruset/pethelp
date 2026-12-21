@@ -1,0 +1,224 @@
+.vetora-catalog-error { margin: 12px 0; }
+.v-times > [role="status"] { grid-column: 1 / -1; }
+.booking-form-dialog #guest-booking-form .booking-form-row { margin-bottom: 10px; }
+.guest-booking-fields { display: grid; gap: 10px; margin: 0; }
+.guest-booking-fields dt { margin-bottom: 4px; color: #626262; font-size: 13px; }
+.booking-form-dialog .guest-booking-fields dd {
+  min-height: 0;
+  margin: 0;
+  padding: 9px 12px;
+  overflow-wrap: anywhere;
+}
+.booking-form-dialog .vx-connected-consents { display: grid; gap: 8px; }
+.booking-form-dialog .vx-connected-consents label {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin: 0;
+  color: #454545;
+}
+.booking-form-dialog .vx-connected-consents input[type="checkbox"] {
+  flex: 0 0 auto;
+  width: 16px;
+  min-height: 16px;
+  margin: 2px 0 0;
+}
+[data-guest-message]:empty { margin: 0; }
+.booking-form-dialog #guest-booking-form .booking-submit-actions { margin-top: 14px; }
+@media (max-width: 580px) {
+  .smart-search .search-suggestions { top: calc(100% + 57px); }
+}
+[data-vetora-mode="connected"] .vx-clinic-team:has(.vx-clinic-doctors-grid:empty) .vx-doctor-filters {
+  display: none;
+}
+[data-vetora-mode="connected"] .vx-gallery-layout:has(.vx-photo-mini-grid:empty) {
+  display: block;
+}
+[data-vetora-mode="connected"] .vx-gallery-layout:has(.vx-photo-mini-grid:empty) .vx-photo-feature {
+  width: min(160px, 100%);
+  min-height: 0;
+  height: 110px;
+}
+[data-vetora-mode="connected"] .vx-gallery-layout:has(.vx-photo-mini-grid:empty) .vx-photo-feature span {
+  display: none;
+}
+[data-doctor-profile-card] { cursor: pointer; }
+.doctor-profile-trigger {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: inherit;
+  cursor: pointer;
+}
+.doctor-profile-trigger:not(.doctor-profile-photo):hover { text-decoration: underline; }
+.doctor-profile-photo { display: block; width: 100%; }
+.v-doctor-photo > .doctor-profile-photo { height: 100%; }
+.doctor-card .doctor-profile-photo img {
+  display: block;
+  width: 100%;
+  height: 170px;
+  object-fit: cover;
+  border-radius: 14px;
+}
+.doctor-profile-trigger:focus-visible {
+  outline: 3px solid #3679ad;
+  outline-offset: -3px;
+}
+.doctor-profile-location { display: grid; gap: 3px; margin: 14px 0; }
+.doctor-profile-location a { font-weight: 700; }
+.doctor-profile-schedule { display: grid; gap: 12px; }
+.doctor-profile-schedule h3,
+.doctor-profile-times p { margin: 0; }
+.doctor-profile-schedule label { display: grid; gap: 5px; }
+.doctor-profile-schedule select { width: 100%; }
+.doctor-profile-dates { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 5px; }
+.doctor-profile-times { display: flex; flex-wrap: wrap; gap: 8px; }
+.doctor-profile-dates button,
+.doctor-profile-times button {
+  min-height: 44px;
+  padding: 4px 3px;
+  border: 1px solid #ccdaec;
+  border-radius: 9px;
+  background: #f0f5fb;
+  color: #173453;
+  font: inherit;
+  cursor: pointer;
+}
+.doctor-profile-dates button { display: grid; place-content: center; }
+.doctor-profile-dates button[aria-pressed="true"] { background: #174e7a; color: #fff; border-color: #174e7a; }
+.doctor-profile-times button { min-width: 64px; }
+.v-refresh-availability {
+  margin: 3px 0 7px;
+  padding: 4px 0;
+  background: transparent;
+  border: 0;
+  color: #174e7a;
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+.v-refresh-availability:disabled { opacity: .6; cursor: wait; }
+.doctor-profile-price { margin: -6px 0 0; color: #415c77; font-size: 13px; }
+.doctor-profile-dates button::after {
+  content: '';
+  justify-self: center;
+  width: 5px;
+  height: 5px;
+  margin-top: 2px;
+  border-radius: 50%;
+  background: transparent;
+}
+.doctor-profile-dates button[data-available="true"]::after { background: currentColor; }
+.guest-status-form { display: grid; gap: 12px; }
+.guest-status-form label { display: grid; gap: 5px; }
+.guest-status-form select { width: 100%; }
+.guest-status-form [role="status"] { margin: 0; }
+.guest-visit-summary { display: grid; grid-template-columns: minmax(80px, 1fr) 2fr; gap: 6px 12px; margin: 0; }
+.guest-visit-summary[hidden] { display: none; }
+.guest-visit-summary dt { font-weight: 700; }
+.guest-visit-summary dd { margin: 0; }
+
+.vetora-image-credit,
+.vetora-fictional-doctor {
+  display: inline-block;
+  width: fit-content;
+  margin: 5px 0;
+  padding: 2px 8px;
+  border-radius: 8px;
+  background: #edf3fa;
+  color: #244869;
+  font-size: 12px;
+}
+.home-clinic-photo-wrap .vetora-image-credit {
+  position: absolute;
+  bottom: 7px;
+  left: 9px;
+  margin: 0;
+}
+.vetora-clinic-source,
+.vetora-clinic-description {
+  margin: 10px 0;
+  overflow-wrap: anywhere;
+}
+.vetora-clinic-directions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.vetora-clinic-directions li {
+  padding: 4px 9px;
+  border: 1px solid #dce6f1;
+  border-radius: 8px;
+}
+.vetora-listing-actions {
+  align-self: center;
+  justify-self: start;
+}
+.vetora-listing-actions .btn,
+.vx-fact .btn {
+  min-height: 38px;
+  white-space: normal;
+}
+.vx-clinic-detail .vetora-short-gallery {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 100px), 1fr));
+  grid-template-rows: minmax(0, 1fr);
+}
+.vx-photo-feature small {
+  margin-inline-start: 4px;
+  color: #536781;
+}
+[data-illustrated-gallery] button:focus-visible {
+  outline: 3px solid #3679ad;
+  outline-offset: -3px;
+}
+.vetora-clinic-overview {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 11px;
+}
+.vetora-clinic-overview > .vetora-clinic-description {
+  flex: 0 1 185px;
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.4;
+}
+.vetora-clinic-sections {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(128px, 1fr));
+  gap: 6px;
+  flex: 1;
+}
+.vetora-clinic-sections button {
+  min-height: 42px;
+  border: 0;
+  border-radius: 9px;
+  background: #f0f3f9;
+  padding: 6px 8px;
+  line-height: 1.35;
+  text-align: left;
+  cursor: pointer;
+}
+.vetora-clinic-sections button:hover { background: #e5edf7; }
+.vetora-clinic-sections button:focus-visible {
+  outline: 2px solid #3679ad;
+  outline-offset: -2px;
+}
+.vetora-clinic-sections small { color: #526781; }
+.vx-clinic-detail [id^="vx-clinic-"] { scroll-margin-top: 96px; }
+@media (max-width: 600px) {
+  .vetora-clinic-overview { display: grid; }
+  .vetora-clinic-sections { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.region-options {
+  max-height: 55vh;
+  overflow-y: auto;
+}
+@media (max-width: 880px) {
+  .vetora-listing-actions { grid-column: 1 / -1; }
+}

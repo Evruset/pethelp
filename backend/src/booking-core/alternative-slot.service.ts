@@ -10,8 +10,9 @@ import { ClinicEmployeeAccessService } from './clinic-employee-access.service';
 interface AlternativeHold {
   id: string;
   slot_id: string;
-  owner_id: string;
-  pet_id: string;
+  owner_id: string|null;
+  pet_id: string|null;
+  subject_kind: 'OWNER'|'GUEST';
   state: 'MANUAL_CONFIRM_PENDING' | 'ALTERNATIVE_PENDING' | 'MIS_HELD' | 'CONFIRMED' | 'EXPIRED' | 'RELEASED' | 'SLA_BREACHED';
   expires_at: Date;
   alternative_slot_id: string | null;
@@ -87,6 +88,10 @@ export class AlternativeSlotService {
       await this.setShortTransactionLimits(client);
       const hold = await this.lockHold(client, holdId);
       if (!hold) throw DomainErrors.holdNotFound();
+      const sourceAuthority=(await client.query<{clinic_location_id:string}>('SELECT clinic_location_id FROM clinic_schema.appointment_slots WHERE id=$1',[hold.slot_id])).rows[0];
+      if(!sourceAuthority)throw DomainErrors.slotNotFound();
+      await this.access.assertLocationAccess(client,employeeContext,sourceAuthority.clinic_location_id);
+      if(hold.subject_kind==='GUEST'||!hold.owner_id||!hold.pet_id)throw new DomainException(409,'GUEST_ACTION_UNSUPPORTED','Guest alternative slots are unavailable');
       const scope = `booking.propose-alternative-slot:${employeeContext.sub}`;
       const replay = await this.acquireIdempotency(client, scope, command.idempotencyKey);
       if (replay) return replay as unknown as ProposedAlternativeSlot;
@@ -209,7 +214,7 @@ export class AlternativeSlotService {
       const processed = await this.database.withTransaction(async (client) => {
         await this.setShortTransactionLimits(client);
         const result = await client.query<AlternativeHold>(`
-          SELECT id, slot_id, owner_id, pet_id, state, expires_at, alternative_slot_id, alternative_expires_at, version
+          SELECT id, slot_id, owner_id, pet_id, subject_kind, state, expires_at, alternative_slot_id, alternative_expires_at, version
           FROM booking_schema.booking_holds
           WHERE state = 'ALTERNATIVE_PENDING' AND alternative_expires_at < clock_timestamp()
           ORDER BY alternative_expires_at, id FOR UPDATE SKIP LOCKED LIMIT 1
@@ -227,7 +232,7 @@ export class AlternativeSlotService {
 
   private async lockHold(client: PoolClient, holdId: string): Promise<AlternativeHold | undefined> {
     const result = await client.query<AlternativeHold>(`
-      SELECT id, slot_id, owner_id, pet_id, state, expires_at, alternative_slot_id, alternative_expires_at, version
+      SELECT id, slot_id, owner_id, pet_id, subject_kind, state, expires_at, alternative_slot_id, alternative_expires_at, version
       FROM booking_schema.booking_holds WHERE id = $1::uuid FOR UPDATE
     `, [holdId]);
     return result.rows[0];

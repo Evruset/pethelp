@@ -1,7 +1,7 @@
 import { BadRequestException, Body, Controller, Get, Headers, HttpCode, Param, Post, Res, StreamableFile, UseGuards } from '@nestjs/common';
 import type { Response } from 'express';
 import { petDocumentDisposition } from '../common/pet-document-storage';
-import { ApiBadRequestResponse, ApiBearerAuth, ApiBody, ApiConflictResponse, ApiCreatedResponse, ApiForbiddenResponse, ApiHeader, ApiInternalServerErrorResponse, ApiNotFoundResponse, ApiOkResponse, ApiOperation, ApiTags, ApiUnauthorizedResponse } from '@nestjs/swagger';
+import { ApiBadRequestResponse, ApiBearerAuth, ApiBody, ApiConflictResponse, ApiCreatedResponse, ApiForbiddenResponse, ApiHeader, ApiInternalServerErrorResponse, ApiNotFoundResponse, ApiOkResponse, ApiOperation, ApiTags, ApiServiceUnavailableResponse, ApiUnauthorizedResponse } from '@nestjs/swagger';
 import type { SchemaObject } from '@nestjs/swagger/dist/interfaces/open-api-spec.interface';
 import { ApiErrorDto } from './dto/booking-openapi.dto';
 import { CurrentUser } from '../auth/current-user.decorator';
@@ -60,7 +60,7 @@ function version(value: string | undefined) {
 export class OwnerAppointmentMedicalSharingController {
   constructor(private readonly service: AppointmentMedicalSharingService) {}
 
-  @Get()
+  @Get() @ApiServiceUnavailableResponse({description:'Retryable coherent document admission; no partial disclosure',schema:{type:'object',additionalProperties:false,required:['code'],properties:{code:{type:'string',enum:['DOCUMENT_ADMISSION_RETRY']}}}})
   @ApiOperation({ operationId: 'MedicalShare_ownerContext' })
   @ApiOkResponse({ schema: { type: 'object', additionalProperties: false,
     required: ['appointmentId', 'petId', 'clinicId', 'locationId', 'eligible', 'resources', 'resourcesTruncated', 'shares','clinic','pet','appointment','resourceDetails'], properties: {
@@ -76,7 +76,7 @@ export class OwnerAppointmentMedicalSharingController {
     return this.service.ownerContext(uuid(appointment), actor);
   }
 
-  @Post()
+  @Post() @ApiServiceUnavailableResponse({description:'Retryable coherent document admission; no partial disclosure',schema:{type:'object',additionalProperties:false,required:['code'],properties:{code:{type:'string',enum:['DOCUMENT_ADMISSION_RETRY']}}}})
   @ApiOperation({ operationId: 'MedicalShare_create' })
   @ApiCreatedResponse({ schema: shareSchema })
   @ApiHeader({ name: 'Idempotency-Key', required: true, schema: { type: 'string', format: 'uuid' } })
@@ -97,7 +97,7 @@ export class OwnerAppointmentMedicalSharingController {
     return this.service.create(uuid(appointment), body, uuid(key), actor, uuid(correlation));
   }
 
-  @Post(':shareId/revoke')
+  @Post(':shareId/revoke') @ApiServiceUnavailableResponse({description:'Retryable coherent document admission; no partial disclosure',schema:{type:'object',additionalProperties:false,required:['code'],properties:{code:{type:'string',enum:['DOCUMENT_ADMISSION_RETRY']}}}})
   @HttpCode(200)
   @ApiOperation({ operationId: 'MedicalShare_revoke' })
   @ApiOkResponse({ schema: shareSchema })
@@ -127,7 +127,7 @@ export class OwnerAppointmentMedicalSharingController {
 export class ClinicAppointmentMedicalSharingController {
   constructor(private readonly service: AppointmentMedicalSharingService) {}
 
-  @Get()
+  @Get() @ApiServiceUnavailableResponse({description:'Retryable coherent document admission; no partial disclosure',schema:{type:'object',additionalProperties:false,required:['code'],properties:{code:{type:'string',enum:['DOCUMENT_ADMISSION_RETRY']}}}})
   @ApiOperation({ operationId: 'MedicalShare_clinicList' })
   @ApiOkResponse({ schema: { type: 'object', additionalProperties: false, required: ['appointmentId', 'status', 'resources'], properties: {
     appointmentId: idSchema, status: { type: 'string', enum: ['SHARED', 'NOT_SHARED'] }, resources: refsSchema,

@@ -1,5 +1,7 @@
+import {designTokens as d} from '@/ui/owner-theme';
 import {Text,View} from 'react-native';
+import {OwnerArtwork} from './OwnerArtwork';
 import {uiTokens} from './tokens';
 export const petSpeciesLabel=(species?:string)=>species==='CAT'?'Кошка':species==='DOG'?'Собака':species==='OTHER'?'Другой питомец':'Питомец';
-// Initial is an identity marker when the API supplies no photograph, never a substitute photo.
-export function PetIdentity({name,species}:{name:string;species?:string}){return <View style={{flexDirection:'row',alignItems:'center',gap:12}}><View accessible={false} style={{width:48,height:48,borderRadius:16,backgroundColor:uiTokens.color.soft,alignItems:'center',justifyContent:'center'}}><Text style={{fontSize:22,fontWeight:'700',color:uiTokens.color.primary}}>{name.trim().slice(0,1).toLocaleUpperCase('ru-RU')}</Text></View><View style={{flex:1,gap:4}}><Text style={{fontSize:20,fontWeight:'700',color:uiTokens.color.ink}}>{name}</Text><Text style={{color:uiTokens.color.muted}}>{petSpeciesLabel(species)}</Text></View></View>;}
+// Use only supplied photos; otherwise clearly illustrative species artwork, never an attributed portrait.
+export function PetIdentity({name,species,photoUri}:{name:string;species?:string;photoUri?:string}){return <View style={{flexDirection:'row',alignItems:'center',gap:d.space.control}}><View accessible={false} style={{width:56,height:56,borderRadius:16,backgroundColor:uiTokens.color.soft,alignItems:'center',justifyContent:'center'}}><OwnerArtwork kind={species==='DOG'?'dog':species==='CAT'?'cat':'other'} height={56} width={56} decorative photoUri={photoUri}/></View><View style={{flex:1,minWidth:0,gap:d.space.micro}}><Text style={{fontSize:d.type.body.size,fontWeight:'600',color:uiTokens.color.ink}}>{name}</Text><Text style={{fontSize:d.type.caption.size,lineHeight:d.type.caption.line,color:uiTokens.color.muted}}>{petSpeciesLabel(species)}</Text></View></View>;}

@@ -42,7 +42,7 @@ export class AppointmentLifecycleController {
   propose(@Param('clinicId')c:string,@Param('locationId')l:string,@Param('appointmentId')a:string,@CurrentUser()e:JwtPayload,@Headers('idempotency-key')k?:string,@Headers('if-match')m?:string,@Headers('x-correlation-id')x?:string,@Body()b?:{targetSlotId?:string;expectedTargetSlotVersion?:number}){if(!Number.isSafeInteger(b?.expectedTargetSlotVersion)||Number(b?.expectedTargetSlotVersion)<1)throw new BadRequestException({code:'VALIDATION_ERROR',message:'expectedTargetSlotVersion is required'});return this.lifecycle.propose({...this.common(c,l,a,e,k,m,x),targetSlotId:id(b?.targetSlotId,'targetSlotId'),expectedTargetSlotVersion:Number(b!.expectedTargetSlotVersion)});}
 
   @Post('no-show') @HttpCode(HttpStatus.OK)
-  @ApiOperation({summary:'Mark an eligible past confirmed appointment as no-show'})
+  @ApiOperation({summary:'Mark no-show explicitly; isolated CLINICAL_WORKFLOW_01 requires scheduled end and no started visit, legacy profile retains its temporal contract'})
   @ApiHeader({name:'Idempotency-Key',required:true}) @ApiHeader({name:'If-Match',required:true})
   @ApiOkResponse({description:'NO_SHOW with authoritative actor and timestamp.',schema:lifecycleResponse})
   @ApiBadRequestResponse({type:ApiErrorDto}) @ApiUnauthorizedResponse({type:ApiErrorDto}) @ApiForbiddenResponse({type:ApiErrorDto}) @ApiConflictResponse({type:ApiErrorDto}) @ApiUnprocessableEntityResponse({type:ApiErrorDto})

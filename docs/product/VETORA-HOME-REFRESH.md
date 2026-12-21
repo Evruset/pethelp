@@ -1,0 +1,49 @@
+# Vetora homepage artwork correction · 2026-11-02
+
+Result: COMPLETE for this bounded UI request. Worktree: pethelp-product-uat-01. No commit/push performed; pethelp-alpha untouched.
+
+Original hero.webp preserved; SHA256 97faed10489feff867b87342ee02ca667198c0607221ac2b42963f2aab97cec0 matches user-supplied Vetora_v6.html asset manifest. Surgery.png also unchanged. Seven generated transparent blue 3D icons are applied to sidebar navigation, sidebar login/promo and hero benefits. Shared mobile navigation inherits the same artwork. Existing control actions, labels and enabled/disabled state retained.
+
+Eight directory cards display actual branch photographs: BK Mitino/Presnya/Krylatskoe, Svoy Doctor Kuzminki/Biryulevo/Chertanovo/Krasnogorsk/Mytishchi. Presnya uses its official branch-page consultation hero image (not a building photo). Six Moscow branches and two Moscow Oblast branches; no photo assigned to a synthetic or unrelated API clinic. Exact source URLs, association, asset hashes, user permission attestation and original-image references are in [photos.json](../../dev/vetora-home-refresh/photos.json). No independently verified licence or documentary permission ID invented. Photo failure retains the existing explicitly labeled illustration and removes photo credit. Directory remains available on API failure; no directory card offers fabricated booking commands.
+
+Changed application files: apps/owner-app/src/guest/DiscoveryHome.tsx, DiscoveryHomeArtwork.tsx (new), HomeClinicCards.tsx, clinic-directory.ts, clinic-directory.test.ts; 8 JPG photos and 7 PNG icons under apps/owner-app/assets/vetora-home. Documentation/evidence: this report, docs/assets-manifest.md, docs/ai/current-state.md, dev/vetora-home-refresh, docs/product/evidence/VETORA-HOME-REFRESH.
+
+| Stage | Required checks / acceptance criteria | Result | Evidence | Independent assessment | Residual risks | Root transition decision |
+| --- | --- | --- | --- | --- | --- | --- |
+| Original banner | Preserve hero and surgery bytes | PASS | SHA256 assertions, exit0; original VETORA-HOME/assets.json | Root deterministic hash check | None for asset preservation | Accepted |
+| Real branch photographs | Source association, Moscow/MO, credits, fallback, filter/reset, honest actions, API error | PASS | photos.json; Jest7/7 exit0; after.json browser checks exit0 | Read-only review /root/review_home_artwork PASS | User attestation of permission; no independent licence verification | Accepted |
+| Sidebar and benefits artwork | Match dimensional blue surgery aesthetic; keep control labels/actions and responsive layout | PASS | Seven reviewed PNGs; 12 rendered after screenshots, six widths390/430/768/1024/1440/1920; zero Axe/overflow/broken images/runtime errors | Read-only screenshot/source review PASS | Visual style is a design judgment | Accepted |
+| Regression / static checks | Focused unit tests, types, scoped lint, whitespace | PASS | npm test -- --runTestsByPath src/guest/clinic-directory.test.ts src/guest/guest-api.test.ts:7/7 exit0; npm run typecheck:exit0; scoped npx eslint:exit0, zero errors/one existing Array<T> warning; git diff --check:exit0 | Independent review no findings | Browser HTTP catalogue success/failure controlled; no backend/booking writes performed | Complete bounded task |
+
+Browser command: Node22 node dev/vetora-home-refresh/verify.mjs after, exit0. Before-icons baseline: same script with before, exit0 at390/1440; baseline already includes newly enabled clinic photos, so it is not claimed as the original pre-task UI. Historical prior homepage frames remain in VETORA-HOME. Actual rendered screenshots are [desktop](evidence/VETORA-HOME-REFRESH/after-1440.png), [mobile](evidence/VETORA-HOME-REFRESH/after-390.png), [desktop cards](evidence/VETORA-HOME-REFRESH/after-1440-cards.png), [mobile cards](evidence/VETORA-HOME-REFRESH/after-390-cards.png). Zero HTTP mutations. Local Expo preview running on http://localhost:8158.
+
+Execution notes: standard C1/R1 workflow; root sole writer, one read-only Luna reviewer. Targeted searches located the page in a different worktree from the earlier Git conversation. No repo map/RAG expansion, no backend/dependency/DB changes. Initial unit invocation named a nonexistent test file and the new asset-URI assertion conflicted with Jest native image mocks; corrected the test path and checked source/permission metadata in Jest while actual URI/image decoding is verified in the browser. One additional premature test invocation preceded that correction; all final checks green. No successful check repeated without relevant code change. Efficiency: INEFFICIENT against the narrow command budget due to extra media discovery and corrected test invocations; broader scope avoided, no further checks required. Exact token usage unavailable.
+
+
+## Follow-up: quick-strip icons · 2026-11-02
+
+Changed DiscoveryHome.tsx and DiscoveryHomeArtwork.tsx only in application code. All four quick actions now use the existing dimensional artwork (search, clinic, paw, medical clipboard for requests). Scoped42px transparent containers retain original labels/actions. No new assets/dependencies. Typecheck exit0; scoped ESLint exit0 with the same existing Array<T> warning. Browser quick-strip.mjs exit0 at390/1440: four loaded icons, unchanged labels, zero overflow/Axe/runtime issues. Crops and JSON in evidence/VETORA-HOME-REFRESH/quick-strip-*. Earlier one-off browser harness failed due to browser.newPage context ownership; corrected reusable harness uses explicit context. This was a verification harness correction, no application repair. Root visual review PASS, cosmetic R0 deterministic checks sufficient; no new subagent. Stage Gate: quick-strip PASS, accepted. Efficiency ACCEPTABLE, one harness correction; no unit tests added for cosmetic substitution. No commit/push.
+
+
+## Follow-up: logo palette and login button · 2026-11-02
+
+Changed application files: DiscoveryHome.tsx (header account icon uses the original reference's user outline in currentColor), DiscoveryHomeArtwork.tsx (scoped brand tokens and styles). Logo pixels sampled in browser, alpha>=250, RGB grouped by8: dominant navy32,64,136 (#204088), cyan0,152,184 (#0098b8), deep8,72,120 (#084878). Decorative artwork and original hero/photo bytes retained. Header login now has a soft white/mist background, fine blue-teal border, deep blue label, teal icon, restrained shadow, hover/active states and keyboard focus. Shared page primary buttons, selected tabs/nav, outlines/search accents and sidebar promo use these brand tones; cyan text uses darker006b80 for contrast. Existing onLogin callback retained. Touch height44px at all tested widths. Reduced-motion disables transitions.
+
+| Stage | Required checks / acceptance criteria | Result | Evidence | Independent assessment | Residual risks | Root transition decision |
+| --- | --- | --- | --- | --- | --- | --- |
+| Logo colors / login | Consistent palette, readable icon/label, responsive fit, keyboard focus, login navigation | PASS | brand-login.mjs exit0; brand-login.json, screenshots390/768/1440; zeroAxe/overflow/broken/runtime,0writes; phone form opens without sending OTP | Cosmetic C0/R0: root visual comparison with previous screenshots + deterministic browser evidence, no agent required | Browser catalogue controlled HTTP; no backend/auth mutation tested or required | Accepted |
+| Static checks | Types and scoped lint | PASS | npm run typecheck exit0; scoped npx eslint exit0, same existing Array<T> warning; git diff --check exit0 | Deterministic | Existing lint warning retained | Complete bounded change |
+
+Efficiency EFFICIENT: targeted continuation,2 application files, no new assets/dependencies/agents, no repair cycles or repeated checks. No unit tests added for reversible CSS/icon-only change. No commit/push.
+
+
+## Correction: dimensional header login icon · 2026-11-02
+
+Previous palette change incorrectly kept a flat user outline. DiscoveryHome.tsx now reuses DimensionalIcon person (same existing artwork as sidebar login); DiscoveryHomeArtwork.tsx sets its28px size and removes obsolete SVG-specific login rule. Brand button colors and onLogin behavior retained. CosmeticC0/R0 gate PASS: TSexit0, scopedlint exit0 with1existingwarning, actual390/1440 button crops login-icon-*.png and login-icon.json show image decoded, noSVG, no overflow,44px button,28px icon, zero runtime errors and successful navigation to phone form. Root visual+deterministic review sufficient; no new agent/unit tests/assets/dependencies. git diff --check exit0. Efficiency EFFICIENT. No commit/push.
+
+
+## Correction: overlapping hero backdrops · 2026-11-02
+
+Changed application file: DiscoveryHomeArtwork.tsx (CSS only). Source hero.webp has its own blue background; old multiply blend compounded that with section gradients and its decorative pseudo-element. Section now has a single light neutral blue surface (#f2f7fb), pseudo-element hidden, image normal blend/full opacity; horizontal and top alpha masks intersect to soften image boundaries on mobile/desktop. Source bytes preserved (original SHA256 assertion exit0). No image editing or new assets.
+
+Stage gate: PASS, root accepted after actual390/768/1440 hero crops; backgroundnone/overlaynone/blendnormal/intersect masks verified; zeroAxe/overflow/brokenasset/runtime errors. Evidence hero-background.mjs/json and hero-background-*.png. ScopedESLint exit0 with0warnings; git diff --check exit0. CosmeticC0/R0 deterministic+rootvisual review sufficient, no agent or unit tests; previous TypeScript evidence reused as only CSS string content changed. Initial harness corrected its exact maskComposite assertion to accept browser per-layer serialization 'intersect, intersect'; no application repair. Efficiency ACCEPTABLE, one harness correction. Original hero retained, no commit/push.

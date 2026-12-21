@@ -15,6 +15,7 @@ export type AvailabilitySnapshot = Readonly<{
   serviceName: string;
   timezone: string;
   horizonEndsAt: string;
+  confirmationMode?: 'MANUAL_REQUEST'|'AUTO_CONFIRM_PUBLISHED_SLOT';
   slots: AvailabilitySlot[];
 }>;
 export type AvailabilityHandoff = Readonly<
@@ -78,7 +79,9 @@ export function parseAvailability(raw: unknown): AvailabilitySnapshot {
       "timezone",
       "horizonEndsAt",
       "slots",
+      ...(value.confirmationMode===undefined?[]:["confirmationMode"]),
     ]) ||
+    (value.confirmationMode!==undefined&&value.confirmationMode!=='MANUAL_REQUEST'&&value.confirmationMode!=='AUTO_CONFIRM_PUBLISHED_SLOT') ||
     !instant(value.observedAt) ||
     !instant(value.horizonEndsAt) ||
     typeof value.clinicName !== "string" ||
@@ -117,6 +120,7 @@ export function parseAvailability(raw: unknown): AvailabilitySnapshot {
   });
   return {
     observedAt: value.observedAt as string,
+    ...(value.confirmationMode===undefined?{}:{confirmationMode:value.confirmationMode as 'MANUAL_REQUEST'|'AUTO_CONFIRM_PUBLISHED_SLOT'}),
     clinicName: value.clinicName,
     serviceName: value.serviceName,
     timezone: value.timezone,
@@ -127,14 +131,14 @@ export function parseAvailability(raw: unknown): AvailabilitySnapshot {
 export function createAvailabilityApi(client: ApiClient = apiClient) {
   return {
     async read(
-      credential: string,
+      credential: string | undefined,
       context: ClinicServiceHandoff,
       signal?: AbortSignal,
     ) {
       return parseAvailability(
         await client.request<unknown>(
-          `v1/owner/clinic-catalog/${context.clinicId}/locations/${context.locationId}/services/${context.serviceId}/availability`,
-          { headers: { Authorization: `Bearer ${credential}` }, signal },
+          `v1/${credential?'owner':'public'}/clinic-catalog/${context.clinicId}/locations/${context.locationId}/services/${context.serviceId}/availability`,
+          { headers: credential ? { Authorization: `Bearer ${credential}` } : {}, signal },
         ),
       );
     },

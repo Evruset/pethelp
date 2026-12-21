@@ -4,7 +4,7 @@ import { Pressable, Text } from 'react-native';
 
 import { ApiError } from '@/api/errors';
 import AuthenticatedHomeScreen from '@/app/(app)';
-import PublicHomeScreen from '@/app/(public)';
+import PublicHomeScreen from '@/auth/AuthEntryScreen';
 import { SessionProvider, useSession } from '@/session/SessionProvider';
 import type { SessionStore } from '@/session/secure-session-store';
 import type { SessionAuthority } from '@/session/session-authority';

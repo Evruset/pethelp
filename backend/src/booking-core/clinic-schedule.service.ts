@@ -27,6 +27,7 @@ interface ScheduleSlotRow {
   integration_mode: string | null;
   last_freshness_sync: Date | null;
   version: number;
+  clinical_appointments?: Array<{appointmentId:string;assignedDoctor:string|null;appointmentState:string;visitState:string;documentState:string}>;
   booking_hold_id?: string | null;
   booking_hold_state?: string | null;
   booking_hold_owner_id?: string | null;
@@ -127,6 +128,7 @@ export interface ClinicScheduleSlot {
   lastFreshnessSync: string | null;
   stale: boolean;
   version: number;
+  clinicalAppointments?: Array<{appointmentId:string;assignedDoctor:string|null;appointmentState:string;visitState:string;documentState:string}>;
   bookingHold: {
     id: string;
     state: string;
@@ -242,7 +244,14 @@ export class ClinicScheduleService {
                hold.id::text AS booking_hold_id,
                hold.state AS booking_hold_state,
                hold.owner_id::text AS booking_hold_owner_id,
-               hold.pet_id::text AS booking_hold_pet_id
+               hold.pet_id::text AS booking_hold_pet_id,
+               (SELECT COALESCE(jsonb_agg(jsonb_build_object('appointmentId',a.id,'assignedDoctor',verified.display_name,'appointmentState',a.status,'visitState',COALESCE(v.status,'NOT_STARTED'),'documentState',COALESCE(r.status,'NOT_CREATED')) ORDER BY a.created_at,a.id),'[]'::jsonb)
+                FROM booking_schema.appointments a
+                LEFT JOIN clinical_schema.appointment_assignments ass ON ass.appointment_id=a.id AND ass.active
+                LEFT JOIN LATERAL (SELECT st.display_name FROM clinical_schema.doctor_identity_links li JOIN clinic_schema.clinic_staff st ON st.id=li.staff_id AND st.active JOIN clinic_schema.employee_location_memberships m ON m.employee_id=li.user_id AND m.clinic_location_id=li.location_id AND m.active AND m.revoked_at IS NULL AND m.role='CLINIC_VETERINARIAN' WHERE li.id=ass.link_id AND li.active) verified ON true
+                LEFT JOIN clinical_schema.visits v ON v.appointment_id=a.id AND v.pet_id=a.pet_id AND v.owner_id=a.owner_id
+                LEFT JOIN clinical_schema.visit_results r ON r.visit_id=v.id
+                WHERE a.slot_id=s.id AND a.clinic_location_id=s.clinic_location_id AND a.status IN ('CONFIRMED','COMPLETED','INCOMPLETE','NO_SHOW')) AS clinical_appointments
         FROM clinic_schema.appointment_slots s
         LEFT JOIN clinic_schema.clinic_services service ON service.id = s.service_id
         LEFT JOIN clinic_schema.clinic_staff staff ON staff.id = s.staff_id
@@ -251,7 +260,7 @@ export class ClinicScheduleService {
           SELECT h.id, h.state, h.owner_id, h.pet_id
           FROM booking_schema.booking_holds h
           WHERE h.slot_id = s.id
-            AND h.state IN ('CONFIRMED', 'CANCELLATION_REQUESTED', 'RESCHEDULE_REQUESTED')
+            AND h.state IN ('CONFIRMED', 'COMPLETED', 'CANCELLATION_REQUESTED', 'RESCHEDULE_REQUESTED')
           ORDER BY h.created_at DESC, h.id DESC
           LIMIT 1
         ) hold ON true
@@ -1444,12 +1453,13 @@ export class ClinicScheduleService {
       bookedCount: row.booked_count,
       heldCount: row.held_count,
       state: row.state,
-      status: row.status ?? (row.booked_count >= row.capacity ? 'BOOKED' : row.held_count > 0 ? 'LOCKED_BY_HOLD' : 'AVAILABLE'),
+      status: row.booked_count >= row.capacity ? 'BOOKED' : row.status ?? (row.booked_count >= row.capacity ? 'BOOKED' : row.held_count > 0 ? 'LOCKED_BY_HOLD' : 'AVAILABLE'),
       source: row.source,
       integrationMode: row.integration_mode ?? 'LEVEL_C',
       lastFreshnessSync: lastFreshnessSync?.toISOString() ?? null,
       stale: lastFreshnessSync ? serverNow.getTime() - lastFreshnessSync.getTime() > 15 * 60 * 1000 : true,
       version: row.version,
+      clinicalAppointments: row.clinical_appointments ?? [],
       bookingHold: row.booking_hold_id && row.booking_hold_state && row.booking_hold_owner_id && row.booking_hold_pet_id
         ? {
             id: row.booking_hold_id,

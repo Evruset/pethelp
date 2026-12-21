@@ -1,4 +1,4 @@
-import { BadRequestException, Controller, Get, NotFoundException, Param, ParseUUIDPipe, Query, UseGuards } from '@nestjs/common';
+import { BadRequestException, Controller, Get, Header, NotFoundException, Param, ParseUUIDPipe, Query, UseGuards } from '@nestjs/common';
 import { ApiBadRequestResponse, ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
 import {
   PublicAvailabilityResponse,
@@ -117,6 +117,7 @@ export class PublicClinicController {
   }
 
   @Get('clinics/:clinicId/doctors')
+  @Header('Cache-Control', 'no-store')
   @ApiOperation({ summary: 'Публичные активные ветеринары клиники' })
   async listDoctors(
     @Param('clinicId', new ParseUUIDPipe()) clinicId: string,
@@ -136,6 +137,7 @@ export class PublicClinicController {
   }
 
   @Get('doctors/:doctorId')
+  @Header('Cache-Control', 'no-store')
   @ApiOperation({ summary: 'Публичный профиль активного ветеринара' })
   async readDoctor(
     @Param('doctorId', new ParseUUIDPipe()) doctorId: string,
@@ -172,6 +174,7 @@ export class PublicClinicController {
   }
 
   @Get('clinic-locations/:locationId/booking-options')
+  @Header('Cache-Control', 'no-store')
   @ApiOperation({
     summary: 'Безопасный read-only выбор услуги, даты и времени',
     description: 'Возвращает публичные услуги и доступные окна без capacity/counts. Ответ является intent snapshot и не создаёт hold.',

@@ -21,9 +21,10 @@ export class HoldExpirationService implements OnModuleInit, OnModuleDestroy {
   constructor(private readonly booking: BookingService) {}
 
   onModuleInit(): void {
-    if (!config.workersEnabled || this.timer) return;
+    if (!config.holdExpirationEnabled || this.timer) return;
     this.timer = setInterval(() => this.scheduleRun(), 15_000);
     this.timer.unref();
+    this.scheduleRun();
   }
 
   async onModuleDestroy(): Promise<void> {
@@ -62,6 +63,9 @@ export class HoldExpirationService implements OnModuleInit, OnModuleDestroy {
   }
 
   healthSnapshot(): {
+    enabled: boolean;
+    intervalMs: number;
+    healthy: boolean;
     running: boolean;
     lastSuccessAt: string | null;
     processedTotal: number;
@@ -71,6 +75,10 @@ export class HoldExpirationService implements OnModuleInit, OnModuleDestroy {
     oldestOverdueAgeSeconds: number | null;
   } {
     return {
+      enabled: config.holdExpirationEnabled,
+      intervalMs: 15_000,
+      healthy: config.holdExpirationEnabled && !this.stopping && this.lastSuccessAt !== null
+        && Date.now() - Date.parse(this.lastSuccessAt) < 45_000,
       running: this.running,
       lastSuccessAt: this.lastSuccessAt,
       processedTotal: this.processedTotal,

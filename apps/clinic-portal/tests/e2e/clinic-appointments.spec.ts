@@ -21,7 +21,7 @@ let mode: Mode = 'normal';
 let requestedBucket = '';
 let requestedCursor: string | null = null;
 let releaseDelayed: (() => void) | null = null;
-let authorityMode: 'allowed' | 'missing-capability' | 'veterinarian' = 'allowed';
+let authorityMode: 'allowed' | 'missing-capability' | 'veterinarian' | 'queue-only' = 'allowed';
 
 test.beforeAll(async () => {
   server = createServer(async (request, response) => {
@@ -30,7 +30,7 @@ test.beforeAll(async () => {
       return json(response, 200, {
         subjectId: 'clinic-user',
         roles: authorityMode === 'veterinarian' ? ['CLINIC_VETERINARIAN'] : ['CLINIC_RECEPTIONIST'],
-        effectiveCapabilities: authorityMode === 'allowed' ? ['appointment.registry.read'] : [],
+        effectiveCapabilities: authorityMode === 'allowed' ? ['appointment.registry.read'] : authorityMode==='queue-only'?['booking.queue.read']:[],
         clinicScopes: [
           { clinicId, locationId },
           { clinicId, locationId: otherLocationId },
@@ -96,6 +96,15 @@ test('rollout is default-off and route is absent', async ({ page }) => {
 
 test.describe('enabled registry', () => {
   test.skip(!rolloutEnabled, 'enabled-only checks');
+
+  test('disabled home never grants registry access to a queue-only reader',async({page})=>{test.skip(process.env.CLINIC_V50_WORKSPACE_HOME==='true','compatibility flag combination only');authorityMode='queue-only';await page.goto(`/clinics/${clinicId}/locations/${locationId}/appointments`);await expect(page.getByRole('heading',{name:'Нет доступа к записям этой локации',exact:true})).toBeVisible();expect(requestedBucket).toBe('');});
+
+  test('registry remains the default when workspace-home flag is disabled',async({page})=>{
+    test.skip(process.env.CLINIC_V50_WORKSPACE_HOME==='true','compatibility flag combination only');
+    await page.goto(`/clinics/${clinicId}/locations/${locationId}/appointments`);
+    await expect(page.getByRole('heading',{name:'Записи',exact:true})).toBeVisible();
+    await expect(page.getByText('Барни',{exact:true})).toBeVisible();
+  });
 
   test('authorized receptionist opens upcoming from backend contract', async ({ page }) => {
     await open(page);
@@ -305,7 +314,7 @@ async function open(page: Page) {
 }
 
 function route(location: string) {
-  return `/clinics/${clinicId}/locations/${location}/appointments`;
+  return `/clinics/${clinicId}/locations/${location}/appointments?view=registry`;
 }
 
 function pathLocation(url: URL): string {

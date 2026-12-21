@@ -1,3 +1,5 @@
+import {assertDocumentUnrestricted,documentUnrestrictedSql,lockDocumentDisclosure,documentDisclosureTransaction} from './document-restriction';
+import {ownerClinicalAdmission} from './clinical-restriction';
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import type { PoolClient } from 'pg';
 import { JwtPayload } from '../auth/auth.types';
@@ -10,7 +12,7 @@ import { openStoredPetDocument, type PetDocumentDownload, type StoredPetDocument
 
 export type MedicalResourceRef = { type: 'RESULT' | 'AMENDMENT' | 'DOCUMENT'; id: string };
 export type MedicalSelection = { mode: 'SELECTED' | 'ALL_CURRENT'; resources?: MedicalResourceRef[] };
-type Context = { id: string; hold_id: string; owner_id: string; pet_id: string; clinic_id: string; location_id: string; status: string; lifecycle_state: string | null };
+type Context = { id: string; hold_id: string; owner_id: string; pet_id: string; clinic_id: string; location_id: string; status: string; lifecycle_state: string | null; admittedIds?:string[] };
 type Share = { id: string; appointment_id: string; owner_id: string; pet_id: string; clinic_id: string; location_id: string; status: 'ACTIVE' | 'REVOKED'; version: number; request_json: unknown; created_at: Date; revoked_at: Date | null; revoke_idempotency_key: string | null; revoke_expected_version: number | null };
 const absent = () => new NotFoundException({ code: 'MEDICAL_SHARE_NOT_FOUND' });
 const stateConflict = () => new ConflictException({ code: 'BOOKING_STATE_CONFLICT' });
@@ -21,16 +23,17 @@ export class AppointmentMedicalSharingService {
   constructor(private readonly db: DatabaseService, private readonly access: ClinicEmployeeAccessService, private readonly capabilities: CapabilityEvaluatorService) {}
 
   ownerContext(appointmentId: string, actor: JwtPayload) {
-    return this.db.withTransaction(async client => {
+    return documentDisclosureTransaction(this.db,async client => {
       const context = await this.context(client, appointmentId, actor.sub, false);
       const resources = await this.eligible(client, context);
       const shares = (await client.query<Share>('SELECT * FROM medical_schema.appointment_data_shares WHERE appointment_id=$1 AND owner_id=$2 ORDER BY created_at,id', [appointmentId, actor.sub])).rows;
-      const views = await Promise.all(shares.map(share => this.view(client, share)));
+      const views = await Promise.all(shares.map(share => this.view(client, share,context.admittedIds!)));
       const presentation = (await client.query<{ clinic_name:string;address:string;pet_name:string;starts_at:Date;ends_at:Date;timezone:string }>(`SELECT clinic.public_name AS clinic_name,location.address,pet.name AS pet_name,slot.starts_at,slot.ends_at,clinic.timezone
         FROM booking_schema.appointments appointment JOIN clinic_schema.clinic_locations location ON location.id=appointment.clinic_location_id
         JOIN clinic_schema.clinics clinic ON clinic.id=location.clinic_id JOIN pet_schema.pets pet ON pet.id=appointment.pet_id
         JOIN clinic_schema.appointment_slots slot ON slot.id=appointment.slot_id WHERE appointment.id=$1 AND appointment.owner_id=$2`,[appointmentId,actor.sub])).rows[0];
       const references = [...resources.slice(0,200),...views.flatMap(share=>share.resources)];
+      await lockDocumentDisclosure(client,context.owner_id,context.pet_id,references.filter(r=>r.type==='DOCUMENT').map(r=>r.id));
       const details = (await client.query<{ type:MedicalResourceRef['type'];id:string;label:string;created_at:Date }>(`
         SELECT 'RESULT' AS type,id::text,'Результат приёма' AS label,published_at AS created_at FROM clinical_schema.visit_results WHERE owner_id=$1 AND pet_id=$2 AND status='PUBLISHED' AND id=ANY($3::uuid[])
         UNION ALL SELECT 'AMENDMENT',id::text,'Уточнение к результату',published_at FROM clinical_schema.visit_result_amendments WHERE owner_id=$1 AND pet_id=$2 AND id=ANY($4::uuid[])
@@ -46,7 +49,7 @@ export class AppointmentMedicalSharingService {
   create(appointmentId: string, selection: MedicalSelection, key: string, actor: JwtPayload, correlation: string) {
     const canonical = this.selection(selection);
     const request = { appointmentId, ...canonical };
-    return this.db.withTransaction(async client => {
+    return documentDisclosureTransaction(this.db,async client => {
       // One Owner/key may not create grants for two appointments, even concurrently.
       await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [`medical-share:${actor.sub}:${key}`]);
       const replay = (await client.query<Share>('SELECT * FROM medical_schema.appointment_data_shares WHERE owner_id=$1 AND idempotency_key=$2', [actor.sub, key])).rows[0];
@@ -56,7 +59,8 @@ export class AppointmentMedicalSharingService {
           const equal = (await client.query<{ equal: boolean }>('SELECT request_json=$2::jsonb AS equal FROM medical_schema.appointment_data_shares WHERE id=$1', [replay.id, JSON.stringify(request)])).rows[0].equal;
           if (!equal) throw new ConflictException({ code: 'IDEMPOTENCY_CONFLICT' });
         }
-        return this.view(client, replay);
+        const context=await this.context(client,appointmentId,actor.sub,false);const view=await this.view(client,replay,context.admittedIds!);
+        await lockDocumentDisclosure(client,context.owner_id,context.pet_id,view.resources.filter(r=>r.type==='DOCUMENT').map(r=>r.id));return view;
       }
       const context = await this.context(client, appointmentId, actor.sub, true);
       if (!this.canGrant(context)) throw stateConflict();
@@ -65,35 +69,42 @@ export class AppointmentMedicalSharingService {
       if (!resources.length || resources.length > 200) throw new BadRequestException({ code: 'INVALID_REQUEST' });
       const allowed = new Set(eligible.map(ref => `${ref.type}:${ref.id}`));
       if (resources.some(ref => !allowed.has(`${ref.type}:${ref.id}`))) throw absent();
+      await lockDocumentDisclosure(client,context.owner_id,context.pet_id,resources.filter(r=>r.type==='DOCUMENT').map(r=>r.id));
       const share = (await client.query<Share>(`INSERT INTO medical_schema.appointment_data_shares(appointment_id,owner_id,pet_id,clinic_id,location_id,idempotency_key,request_json,correlation_id)
         VALUES($1,$2,$3,$4,$5,$6,$7,$8) RETURNING *`, [context.id, context.owner_id, context.pet_id, context.clinic_id, context.location_id, key, JSON.stringify(request), correlation])).rows[0];
       for (const ref of resources) await client.query(`INSERT INTO medical_schema.appointment_data_share_resources(share_id,owner_id,pet_id,resource_type,resource_id,result_id,amendment_id,document_id)
         VALUES($1,$2,$3,$4,$5,$6,$7,$8)`, [share.id, context.owner_id, context.pet_id, ref.type, ref.id, ref.type === 'RESULT' ? ref.id : null, ref.type === 'AMENDMENT' ? ref.id : null, ref.type === 'DOCUMENT' ? ref.id : null]);
       await this.evidence(client, share, 'medical.share.granted', resources, actor.sub, correlation);
-      return this.view(client, share);
-    });
+      return this.view(client, share,context.admittedIds!);
+    },true);
   }
 
   revoke(appointmentId: string, shareId: string, expected: number, key: string, actor: JwtPayload, correlation: string) {
-    return this.db.withTransaction(async client => {
+    return documentDisclosureTransaction(this.db,async client => {
+      const context=await this.context(client,appointmentId,actor.sub,false);
+      const candidate=(await client.query<Share>('SELECT * FROM medical_schema.appointment_data_shares WHERE id=$1 AND appointment_id=$2 AND owner_id=$3',[shareId,appointmentId,actor.sub])).rows[0];if(!candidate)throw absent();
+      const visible=await this.refs(client,candidate.id,context.admittedIds!);
+      await lockDocumentDisclosure(client,context.owner_id,context.pet_id,visible.filter(r=>r.type==='DOCUMENT').map(r=>r.id));
       const share = (await client.query<Share>('SELECT * FROM medical_schema.appointment_data_shares WHERE id=$1 AND appointment_id=$2 AND owner_id=$3 FOR UPDATE', [shareId, appointmentId, actor.sub])).rows[0];
       if (!share) throw absent();
       if (share.status === 'REVOKED') {
         if (share.revoke_idempotency_key !== key || share.revoke_expected_version !== expected) throw stateConflict();
-        return this.view(client, share);
+        return this.view(client, share,context.admittedIds!);
       }
       if (share.version !== expected) throw stateConflict();
       const revoked = (await client.query<Share>(`UPDATE medical_schema.appointment_data_shares SET status='REVOKED',version=version+1,revoked_at=clock_timestamp(),revoke_idempotency_key=$2,revoke_expected_version=$3 WHERE id=$1 RETURNING *`, [shareId, key, expected])).rows[0];
-      await this.evidence(client, revoked, 'medical.share.revoked', await this.refs(client, share.id), actor.sub, correlation);
-      return this.view(client, revoked);
+      await this.evidence(client, revoked, 'medical.share.revoked', await this.refs(client, share.id,context.admittedIds!), actor.sub, correlation);
+      return this.view(client, revoked,context.admittedIds!);
     });
   }
 
   clinicList(appointmentId: string, actor: JwtPayload) {
-    return this.db.withTransaction(async client => {
+    return documentDisclosureTransaction(this.db,async client => {
       const context = await this.clinicAuthority(client, appointmentId, actor);
-      const shares = (await client.query<Share>(`SELECT * FROM medical_schema.appointment_data_shares WHERE appointment_id=$1 AND clinic_id=$2 AND location_id=$3 AND status='ACTIVE' ORDER BY created_at,id FOR SHARE`, [appointmentId, context.clinic_id, context.location_id])).rows;
-      const all = (await Promise.all(shares.map(share => this.refs(client, share.id)))).flat();
+      const shares = (await client.query<Share>(`SELECT * FROM medical_schema.appointment_data_shares WHERE appointment_id=$1 AND clinic_id=$2 AND location_id=$3 AND status='ACTIVE' ORDER BY created_at,id`, [appointmentId, context.clinic_id, context.location_id])).rows;
+      const all = (await Promise.all(shares.map(share => this.refs(client, share.id,context.admittedIds!)))).flat();
+      await lockDocumentDisclosure(client,context.owner_id,context.pet_id,all.filter(r=>r.type==='DOCUMENT').map(r=>r.id));
+      if(shares.length)await client.query('SELECT id FROM medical_schema.appointment_data_shares WHERE id=ANY($1::uuid[]) ORDER BY id FOR SHARE',[shares.map(s=>s.id)]);
       const resources = [...new Map(all.map(ref => [`${ref.type}:${ref.id}`, ref])).values()].sort(compareRefs);
       return { appointmentId, status: resources.length ? 'SHARED' as const : 'NOT_SHARED' as const, resources };
     });
@@ -102,6 +113,8 @@ export class AppointmentMedicalSharingService {
   clinicRead(appointmentId: string, ref: MedicalResourceRef, actor: JwtPayload) {
     return this.db.withTransaction(async client => {
       const context = await this.clinicAuthority(client, appointmentId, actor);
+      await this.resourceAllowed(client,ref,context.admittedIds!,true);
+      if(ref.type==='DOCUMENT') await assertDocumentUnrestricted(client,ref.id,context.owner_id,context.pet_id);
       const grant = (await client.query<Share>(`SELECT share.* FROM medical_schema.appointment_data_shares share
         JOIN medical_schema.appointment_data_share_resources resource ON resource.share_id=share.id
         WHERE share.appointment_id=$1 AND share.clinic_id=$2 AND share.location_id=$3 AND share.status='ACTIVE'
@@ -127,6 +140,7 @@ export class AppointmentMedicalSharingService {
     let accepted:PetDocumentDownload|undefined;
     try{return await this.db.withTransaction(async client=>{
       const context=await this.clinicAuthority(client,appointmentId,actor);
+      await assertDocumentUnrestricted(client,documentId,context.owner_id,context.pet_id);
       const grant=(await client.query<Share>(`SELECT share.* FROM medical_schema.appointment_data_shares share
         JOIN medical_schema.appointment_data_share_resources resource ON resource.share_id=share.id
         WHERE share.appointment_id=$1 AND share.clinic_id=$2 AND share.location_id=$3 AND share.status='ACTIVE'
@@ -155,7 +169,7 @@ export class AppointmentMedicalSharingService {
           AND active=true AND revoked_at IS NULL FOR SHARE`, [actor.sub, context.location_id]);
       if (!clinicalMembership.rows[0]) throw absent();
     } catch (error) { if (error instanceof DomainException) throw absent(); throw error; }
-    return context;
+    context.admittedIds=(await ownerClinicalAdmission(client,context.owner_id,context.pet_id)).allowed;return context;
   }
 
   private async context(client: PoolClient, id: string, owner: string, lock: boolean) {
@@ -166,17 +180,17 @@ export class AppointmentMedicalSharingService {
     }
     const result = (await client.query<Context>(`SELECT a.id,a.hold_id,a.owner_id,a.pet_id,a.clinic_location_id AS location_id,l.clinic_id,a.status,a.lifecycle_state FROM booking_schema.appointments a JOIN clinic_schema.clinic_locations l ON l.id=a.clinic_location_id WHERE a.id=$1 AND a.owner_id=$2 ${lock ? 'FOR SHARE OF a' : ''}`, [id, owner])).rows[0];
     if (!result) throw absent();
-    return result;
+    result.admittedIds=(await ownerClinicalAdmission(client,result.owner_id,result.pet_id)).allowed;return result;
   }
 
   private canGrant(context: Context) { return (context.status === 'CONFIRMED' && ['CONFIRMED', 'RESCHEDULE_PROPOSED'].includes(context.lifecycle_state ?? '')) || (context.status === 'COMPLETED' && context.lifecycle_state === null); }
 
   private async eligible(client: PoolClient, context: Context, selected?: MedicalResourceRef[]): Promise<MedicalResourceRef[]> {
     const result = await client.query<{ type: MedicalResourceRef['type']; id: string }>(`
-      SELECT 'RESULT' AS type,id::text FROM clinical_schema.visit_results WHERE owner_id=$1 AND pet_id=$2 AND status='PUBLISHED' AND ($3::uuid[] IS NULL OR id=ANY($3))
-      UNION ALL SELECT 'AMENDMENT',id::text FROM clinical_schema.visit_result_amendments WHERE owner_id=$1 AND pet_id=$2 AND ($4::uuid[] IS NULL OR id=ANY($4))
-      UNION ALL SELECT 'DOCUMENT',id::text FROM pet_schema.pet_documents WHERE owner_id=$1 AND pet_id=$2 AND deleted_at IS NULL AND doc_type IN('PASSPORT','HISTORY') AND ($5::uuid[] IS NULL OR id=ANY($5))
-      ORDER BY type,id LIMIT 201`, [context.owner_id, context.pet_id, ...(['RESULT','AMENDMENT','DOCUMENT'].map(type=>selected ? selected.filter(ref=>ref.type===type).map(ref=>ref.id) : null))]);
+      SELECT 'RESULT' AS type,id::text FROM clinical_schema.visit_results WHERE owner_id=$1 AND pet_id=$2 AND status='PUBLISHED' AND visit_id=ANY($6::uuid[]) AND ($3::uuid[] IS NULL OR id=ANY($3))
+      UNION ALL SELECT 'AMENDMENT',id::text FROM clinical_schema.visit_result_amendments WHERE owner_id=$1 AND pet_id=$2 AND visit_id=ANY($6::uuid[]) AND ($4::uuid[] IS NULL OR id=ANY($4))
+      UNION ALL SELECT 'DOCUMENT',id::text FROM pet_schema.pet_documents WHERE owner_id=$1 AND pet_id=$2 AND deleted_at IS NULL AND doc_type IN('PASSPORT','HISTORY') AND ($5::uuid[] IS NULL OR id=ANY($5)) AND ${documentUnrestrictedSql('pet_documents')}
+      ORDER BY type,id LIMIT 201`, [context.owner_id, context.pet_id, ...(['RESULT','AMENDMENT','DOCUMENT'].map(type=>selected ? selected.filter(ref=>ref.type===type).map(ref=>ref.id) : null)),context.admittedIds??[]]);
     return result.rows;
   }
 
@@ -189,8 +203,15 @@ export class AppointmentMedicalSharingService {
     if (new Set(resources.map(ref => `${ref.type}:${ref.id}`)).size !== resources.length) throw new BadRequestException({ code: 'INVALID_REQUEST' });
     return { mode: 'SELECTED', resources };
   }
-  private async refs(client: PoolClient, id: string): Promise<MedicalResourceRef[]> { return (await client.query<{ type: MedicalResourceRef['type']; id: string }>('SELECT resource_type AS type,resource_id::text AS id FROM medical_schema.appointment_data_share_resources WHERE share_id=$1 ORDER BY resource_type,resource_id', [id])).rows; }
-  private async view(client: PoolClient, row: Share) { return { id: row.id, appointmentId: row.appointment_id, petId: row.pet_id, clinicId: row.clinic_id, locationId: row.location_id, status: row.status, version: row.version, createdAt: row.created_at.toISOString(), revokedAt: row.revoked_at?.toISOString() ?? null, resources: await this.refs(client, row.id) }; }
+  private async refs(client: PoolClient, id: string, admittedIds:string[]): Promise<MedicalResourceRef[]> { const refs=(await client.query<{ type: MedicalResourceRef['type']; id: string }>(`SELECT resource_type AS type,resource_id::text AS id FROM medical_schema.appointment_data_share_resources sr WHERE share_id=$1 AND (resource_type<>'DOCUMENT' OR EXISTS(SELECT 1 FROM pet_schema.pet_documents d WHERE d.id=sr.document_id AND d.owner_id=sr.owner_id AND d.pet_id=sr.pet_id AND d.deleted_at IS NULL AND d.doc_type IN ('PASSPORT','HISTORY') AND ${documentUnrestrictedSql('d')})) ORDER BY resource_type,resource_id`, [id])).rows;const out:MedicalResourceRef[]=[];for(const ref of refs)if(await this.resourceAllowed(client,ref,admittedIds))out.push(ref);return out; }
+  private async view(client: PoolClient, row: Share, admittedIds:string[]) { return { id: row.id, appointmentId: row.appointment_id, petId: row.pet_id, clinicId: row.clinic_id, locationId: row.location_id, status: row.status, version: row.version, createdAt: row.created_at.toISOString(), revokedAt: row.revoked_at?.toISOString() ?? null, resources: await this.refs(client, row.id,admittedIds) }; }
+  private async resourceAllowed(client:PoolClient,ref:MedicalResourceRef,admittedIds:string[],deny=false){
+    if(ref.type==='DOCUMENT')return true;
+    const r=(await client.query<{visit_id:string}>(ref.type==='RESULT'?'SELECT visit_id FROM clinical_schema.visit_results WHERE id=$1':'SELECT visit_id FROM clinical_schema.visit_result_amendments WHERE id=$1',[ref.id])).rows[0];
+    if(!r){if(deny)throw absent();return false;}
+    // The complete allowed set was locked in visit-ID order before any share row.
+    if(!admittedIds.includes(r.visit_id)){if(deny)throw absent();return false;}return true;
+  }
   private async evidence(client: PoolClient, share: Share, event: string, refs: MedicalResourceRef[], actor: string, correlation: string) {
     await client.query('INSERT INTO medical_schema.share_events(share_id,event_type,actor_id,correlation_id,resource_refs) VALUES($1,$2,$3,$4,$5)', [share.id, event, actor, correlation, JSON.stringify(refs)]);
     const payload = JSON.stringify({ shareId: share.id, appointmentId: share.appointment_id, clinicId: share.clinic_id, locationId: share.location_id, version: share.version, state: share.status });

@@ -28,7 +28,9 @@ type RegistryRow = {
   slot_starts_at: Date;
   slot_starts_cursor: string;
   slot_ends_at: Date;
-  pet_id: string;
+  pet_id:string|null;
+  subject_kind?:'OWNER'|'GUEST';
+  guest_contact_name?:string|null;guest_contact_phone?:string|null;
   pet_name: string;
   pet_species: string;
   service_name: string | null;
@@ -44,7 +46,9 @@ type DetailRow = {
   slot_ends_at: Date;
   slot_source: string;
   timezone: string;
-  pet_id: string;
+  pet_id:string|null;
+  subject_kind?:'OWNER'|'GUEST';
+  guest_contact_name?:string|null;guest_contact_phone?:string|null;
   pet_name: string;
   pet_species: string;
   pet_breed: string | null;
@@ -57,12 +61,13 @@ type DetailRow = {
 type DetailStatusCode = AppointmentRegistryItem['statusCode'] | 'UNKNOWN';
 
 export type AppointmentRegistryItem = {
+  subjectKind?:'GUEST';
   appointmentId: string;
   aggregateVersion: number;
   statusCode: 'SCHEDULED' | 'COMPLETED' | 'NO_SHOW' | 'CANCELLED';
   statusLabel: string;
   slot: { startsAt: string; endsAt: string };
-  pet: { id: string; name: string; speciesLabel: string };
+  pet: { id: string|null; name: string; speciesLabel: string };
   service: { displayName: string } | null;
 };
 
@@ -156,7 +161,7 @@ export class ClinicAppointmentsRegistryService {
                  a.slot_id, s.service_id, a.lifecycle_state, a.cancellation_reason_text,
                  s.starts_at AS slot_starts_at, s.ends_at AS slot_ends_at,
                  s.source AS slot_source, clinic.timezone,
-                 p.id AS pet_id, p.name AS pet_name, p.species AS pet_species, p.breed AS pet_breed,
+                 p.id AS pet_id,COALESCE(p.name,guest.pet_name,'Питомец гостя') AS pet_name,COALESCE(p.species,guest.pet_species,'UNKNOWN') AS pet_species,a.subject_kind, p.breed AS pet_breed,guest.contact_name AS guest_contact_name,guest.contact_phone AS guest_contact_phone,
                  owner_identity.phone_e164 AS owner_phone,
                  service.display_name AS service_name,
                  staff.display_name AS veterinarian_name,
@@ -170,7 +175,8 @@ export class ClinicAppointmentsRegistryService {
              AND location.clinic_id = $1::uuid
              AND location.status = 'ACTIVE'
           JOIN clinic_schema.clinics clinic ON clinic.id = location.clinic_id
-          JOIN pet_schema.pets p ON p.id = a.pet_id
+          LEFT JOIN pet_schema.pets p ON p.id=a.pet_id
+          LEFT JOIN booking_schema.guest_booking_contexts guest ON guest.id=a.guest_context_id
           LEFT JOIN identity_schema.owner_identities owner_identity ON owner_identity.user_id = a.owner_id
           LEFT JOIN clinic_schema.clinic_services service
             ON service.id = s.service_id AND service.clinic_location_id = $2::uuid
@@ -205,7 +211,8 @@ export class ClinicAppointmentsRegistryService {
           timezone: row.timezone,
           sourceLabel: SOURCE_LABELS[row.slot_source.toUpperCase()] ?? 'Источник не указан',
         },
-        owner: { displayName: null, phone: row.owner_phone },
+        owner:row.subject_kind==='GUEST'?null:{displayName:null,phone:row.owner_phone},
+        ...(row.subject_kind==='GUEST'?{subjectKind:'GUEST' as const,guestContact:{displayName:row.guest_contact_name??null,phone:row.guest_contact_phone??null,phoneVerified:false as const}}:{}),
         pet: {
           id: row.pet_id,
           displayName: row.pet_name,
@@ -216,7 +223,7 @@ export class ClinicAppointmentsRegistryService {
         veterinarian: row.veterinarian_name ? { displayName: row.veterinarian_name } : null,
         resource: row.resource_name ? { displayName: row.resource_name } : null,
         availableActions: [],
-        operations: {slotId:row.slot_id,serviceId:row.service_id,lifecycle:row.lifecycle_state ?? 'UNKNOWN',canCancel:reception && row.appointment_status==='CONFIRMED' && ['CONFIRMED','RESCHEDULE_PROPOSED'].includes(row.lifecycle_state ?? ''),canPropose:reception && row.appointment_status==='CONFIRMED' && row.lifecycle_state==='CONFIRMED',cancellationReason:row.cancellation_reason_text,events:events.rows.map(event=>({type:event.event_type,at:strictIsoTimestamp(event.occurred_at)}))},
+        operations: {slotId:row.slot_id,serviceId:row.service_id,lifecycle:row.lifecycle_state ?? 'UNKNOWN',canCancel:reception && row.appointment_status==='CONFIRMED' && ['CONFIRMED','RESCHEDULE_PROPOSED'].includes(row.lifecycle_state ?? ''),canPropose:row.subject_kind!=='GUEST' && reception && row.appointment_status==='CONFIRMED' && row.lifecycle_state==='CONFIRMED',cancellationReason:row.cancellation_reason_text,events:events.rows.map(event=>({type:event.event_type,at:strictIsoTimestamp(event.occurred_at)}))},
       };
     });
   }
@@ -229,11 +236,12 @@ export class ClinicAppointmentsRegistryService {
              a.status AS appointment_status,
              s.starts_at AS slot_starts_at, s.starts_at::text AS slot_starts_cursor,
              s.ends_at AS slot_ends_at,
-             p.id AS pet_id, p.name AS pet_name, p.species AS pet_species,
+             p.id AS pet_id,COALESCE(p.name,guest.pet_name,'Питомец гостя') AS pet_name,COALESCE(p.species,guest.pet_species,'UNKNOWN') AS pet_species,a.subject_kind,
              cs.display_name AS service_name
       FROM booking_schema.appointments a
       JOIN clinic_schema.appointment_slots s ON s.id = a.slot_id
-      JOIN pet_schema.pets p ON p.id = a.pet_id
+      LEFT JOIN pet_schema.pets p ON p.id=a.pet_id
+          LEFT JOIN booking_schema.guest_booking_contexts guest ON guest.id=a.guest_context_id
       LEFT JOIN clinic_schema.clinic_services cs ON cs.id = s.service_id
       WHERE a.clinic_location_id = $1::uuid
         AND s.clinic_location_id = $1::uuid
@@ -279,6 +287,7 @@ export class ClinicAppointmentsRegistryService {
   private toItem(row: RegistryRow): AppointmentRegistryItem {
     const status = this.publicStatus(row.appointment_status);
     return {
+      ...(row.subject_kind==='GUEST'?{subjectKind:'GUEST' as const}:{}),
       appointmentId: row.appointment_id,
       aggregateVersion: row.appointment_version,
       statusCode: status.code,

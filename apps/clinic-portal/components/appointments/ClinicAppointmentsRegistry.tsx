@@ -1,7 +1,11 @@
 'use client';
 
+import {useEffectiveSession} from '@/components/auth/EffectiveSessionProvider';
+import {serviceDisplay,timezoneLabel} from '@/lib/product-display';
+
 import { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
+import {useClinicDisplayContext} from '@/components/layout/ClinicDisplayContext';
 import {
   ClinicAppointmentsResponseError,
   fetchClinicAppointments,
@@ -19,14 +23,15 @@ const STATUS: Record<string, { label: string; className: string }> = {
   CANCELLED: { label: 'Отменена', className: 'border-slate-300 bg-slate-100 text-slate-700' },
 };
 
-function formatDate(value: string): string {
+function formatDate(value: string,timeZone='UTC'): string {
   return new Intl.DateTimeFormat('ru-RU', {
-    day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit',
-  }).format(new Date(value));
+    day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit',timeZone,
+  }).format(new Date(value))+' · '+timezoneLabel(timeZone);
 }
 
-function AppointmentCard({ item, clinicId, locationId }: { item: ClinicAppointment; clinicId: string; locationId: string }) {
-  const status = STATUS[item.statusCode] ?? {
+export function AppointmentCard({ item, clinicId, locationId, journalDay, patientsEnabled=false, timezone }: { item: ClinicAppointment; clinicId: string; locationId: string; journalDay?:string; patientsEnabled?:boolean; timezone?:string }) {
+  const effective=useEffectiveSession();
+  const display=useClinicDisplayContext();const zone=timezone??display?.timezone??'UTC';const status = STATUS[item.statusCode] ?? {
     label: 'Статус уточняется',
     className: 'border-violet-200 bg-violet-50 text-violet-800',
   };
@@ -36,9 +41,9 @@ function AppointmentCard({ item, clinicId, locationId }: { item: ClinicAppointme
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <time id={`appointment-${item.appointmentId}`} dateTime={item.slot.startsAt} className="text-base font-semibold text-slate-950">
-              {formatDate(item.slot.startsAt)}
+              {formatDate(item.slot.startsAt,zone)}
             </time>
-            <p className="mt-1 text-sm text-slate-500">До {formatDate(item.slot.endsAt)}</p>
+            <p className="mt-1 text-sm text-slate-500">До {formatDate(item.slot.endsAt,zone)}</p>
           </div>
           <span className={`rounded-full border px-3 py-1 text-sm font-semibold ${status.className}`}>{status.label}</span>
         </div>
@@ -53,15 +58,16 @@ function AppointmentCard({ item, clinicId, locationId }: { item: ClinicAppointme
           </div>
           <div>
             <dt className="text-xs font-semibold uppercase tracking-wide text-slate-500">Услуга</dt>
-            <dd className="mt-1 text-sm text-slate-700">{item.service?.displayName ?? 'Не указана'}</dd>
+            <dd className="mt-1 text-sm text-slate-700">{serviceDisplay(item.service?.displayName ?? 'Не указана').name}</dd>
           </div>
         </dl>
         <Link
-          href={`/clinics/${encodeURIComponent(clinicId)}/locations/${encodeURIComponent(locationId)}/appointments/${encodeURIComponent(item.appointmentId)}`}
+          href={`/clinics/${encodeURIComponent(clinicId)}/locations/${encodeURIComponent(locationId)}/appointments/${encodeURIComponent(item.appointmentId)}${journalDay?`?day=${journalDay}`:''}`}
           className="mt-5 inline-flex min-h-11 items-center rounded-xl border border-blue-300 px-4 py-2 text-sm font-semibold text-blue-800 hover:bg-blue-50"
         >
           Открыть запись
         </Link>
+        {item.pet.id&&journalDay&&patientsEnabled&&effective.hasCapability('patient.admin.read')&&<Link className="vh-journal-patient" href={`/clinics/${encodeURIComponent(clinicId)}/locations/${encodeURIComponent(locationId)}/patients/${encodeURIComponent(item.pet.id!)}`}>Профиль пациента</Link>}
       </article>
     </li>
   );

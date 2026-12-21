@@ -1,0 +1,155 @@
+{
+  "kind": "ACTIVE_SOURCE_ROUTE_INVENTORY_NOT_FEATURE_OR_VISUAL_APPROVAL",
+  "routes": [
+    {
+      "path": "apps/clinic-portal/app/design-system/reference/page.tsx",
+      "adoption": "REFERENCE_LIBRARY",
+      "owner": "OWNER_NOT_ASSIGNED",
+      "reviewCondition": "Next modification, role accessibility review, or explicit migration item"
+    },
+    {
+      "path": "apps/clinic-portal/app/page.tsx",
+      "adoption": "SHARED_ADAPTER_ONLY_UNLESS_LISTED_IN_MIGRATION_STATUS",
+      "owner": "OWNER_NOT_ASSIGNED",
+      "reviewCondition": "Next modification, role accessibility review, or explicit migration item"
+    },
+    {
+      "path": "apps/clinic-portal/app/ops/security/page.tsx",
+      "adoption": "SHARED_ADAPTER_ONLY_UNLESS_LISTED_IN_MIGRATION_STATUS",
+      "owner": "OWNER_NOT_ASSIGNED",
+      "reviewCondition": "Next modification, role accessibility review, or explicit migration item"
+    },
+    {
+      "path": "apps/owner-app/src/app/+html.tsx",
+      "adoption": "SHARED_ADAPTER_ONLY_UNLESS_LISTED_IN_MIGRATION_STATUS",
+      "owner": "OWNER_NOT_ASSIGNED",
+      "reviewCondition": "Next modification, role accessibility review, or explicit migration item"
+    },
+    {
+      "path": "apps/owner-app/src/app/_layout.tsx",
+      "adoption": "SHARED_ADAPTER_ONLY_UNLESS_LISTED_IN_MIGRATION_STATUS",
+      "owner": "OWNER_NOT_ASSIGNED",
+      "reviewCondition": "Next modification, role accessibility review, or explicit migration item"
+    },
+    {
+      "path": "apps/clinic-portal/app/(clinic)/clinics/[clinicId]/locations/[locationId]/page.tsx",
+      "adoption": "SHARED_ADAPTER_ONLY_UNLESS_LISTED_IN_MIGRATION_STATUS",
+      "owner": "OWNER_NOT_ASSIGNED",
+      "reviewCondition": "Next modification, role accessibility review, or explicit migration item"
+    },
+    {
+      "path": "apps/owner-app/src/app/(public)/_layout.tsx",
+      "adoption": "SHARED_ADAPTER_ONLY_UNLESS_LISTED_IN_MIGRATION_STATUS",
+      "owner": "OWNER_NOT_ASSIGNED",
+      "reviewCondition": "Next modification, role accessibility review, or explicit migration item"
+    },
+    {
+      "path": "apps/owner-app/src/app/(public)/design-system.tsx",
+      "adoption": "REFERENCE_LIBRARY",
+      "owner": "OWNER_NOT_ASSIGNED",
+      "reviewCondition": "Next modification, role accessibility review, or explicit migration item"
+    },
+    {
+      "path": "apps/owner-app/src/app/(public)/index.tsx",
+      "adoption": "SHARED_ADAPTER_ONLY_UNLESS_LISTED_IN_MIGRATION_STATUS",
+      "owner": "OWNER_NOT_ASSIGNED",
+      "reviewCondition": "Next modification, role accessibility review, or explicit migration item"
+    },
+    {
+      "path": "apps/clinic-portal/app/(clinic)/clinics/[clinicId]/locations/[locationId]/queue/page.tsx",
+      "adoption": "SHARED_ADAPTER_ONLY_UNLESS_LISTED_IN_MIGRATION_STATUS",
+      "owner": "OWNER_NOT_ASSIGNED",
+      "reviewCondition": "Next modification, role accessibility review, or explicit migration item"
+    },
+    {
+      "path": "apps/owner-app/src/app/(app)/explore.tsx",
+      "adoption": "SHARED_ADAPTER_ONLY_UNLESS_LISTED_IN_MIGRATION_STATUS",
+      "owner": "OWNER_NOT_ASSIGNED",
+      "reviewCondition": "Next modification, role accessibility review, or explicit migration item"
+    },
+    {
+      "path": "apps/owner-app/src/app/(app)/_layout.tsx",
+      "adoption": "SHARED_ADAPTER_ONLY_UNLESS_LISTED_IN_MIGRATION_STATUS",
+      "owner": "OWNER_NOT_ASSIGNED",
+      "reviewCondition": "Next modification, role accessibility review, or explicit migration item"
+    },
+    {
+      "path": "apps/owner-app/src/app/(app)/design-system.tsx",
+      "adoption": "REFERENCE_LIBRARY",
+      "owner": "OWNER_NOT_ASSIGNED",
+      "reviewCondition": "Next modification, role accessibility review, or explicit migration item"
+    },
+    {
+      "path": "apps/owner-app/src/app/(app)/index.tsx",
+      "adoption": "SHARED_ADAPTER_ONLY_UNLESS_LISTED_IN_MIGRATION_STATUS",
+      "owner": "OWNER_NOT_ASSIGNED",
+      "reviewCondition": "Next modification, role accessibility review, or explicit migration item"
+    },
+    {
+      "path": "apps/clinic-portal/app/(clinic)/clinics/[clinicId]/locations/[locationId]/telemed/page.tsx",
+      "adoption": "SHARED_ADAPTER_ONLY_UNLESS_LISTED_IN_MIGRATION_STATUS",
+      "owner": "OWNER_NOT_ASSIGNED",
+      "reviewCondition": "Next modification, role accessibility review, or explicit migration item"
+    },
+    {
+      "path": "apps/clinic-portal/app/(clinic)/clinics/[clinicId]/locations/[locationId]/appointments/page.tsx",
+      "adoption": "SHARED_ADAPTER_ONLY_UNLESS_LISTED_IN_MIGRATION_STATUS",
+      "owner": "OWNER_NOT_ASSIGNED",
+      "reviewCondition": "Next modification, role accessibility review, or explicit migration item"
+    },
+    {
+      "path": "apps/clinic-portal/app/(clinic)/clinics/[clinicId]/locations/[locationId]/appointments/[appointmentId]/page.tsx",
+      "adoption": "SHARED_ADAPTER_ONLY_UNLESS_LISTED_IN_MIGRATION_STATUS",
+      "owner": "OWNER_NOT_ASSIGNED",
+      "reviewCondition": "Next modification, role accessibility review, or explicit migration item"
+    },
+    {
+      "path": "apps/clinic-portal/app/(clinic)/clinics/[clinicId]/locations/[locationId]/quality/page.tsx",
+      "adoption": "SHARED_ADAPTER_ONLY_UNLESS_LISTED_IN_MIGRATION_STATUS",
+      "owner": "OWNER_NOT_ASSIGNED",
+      "reviewCondition": "Next modification, role accessibility review, or explicit migration item"
+    },
+    {
+      "path": "apps/clinic-portal/app/(clinic)/clinics/[clinicId]/locations/[locationId]/vet/visits/[holdId]/page.tsx",
+      "adoption": "SHARED_ADAPTER_ONLY_UNLESS_LISTED_IN_MIGRATION_STATUS",
+      "owner": "OWNER_NOT_ASSIGNED",
+      "reviewCondition": "Next modification, role accessibility review, or explicit migration item"
+    },
+    {
+      "path": "apps/clinic-portal/app/(clinic)/clinics/[clinicId]/locations/[locationId]/vet/visits/page.tsx",
+      "adoption": "SHARED_ADAPTER_ONLY_UNLESS_LISTED_IN_MIGRATION_STATUS",
+      "owner": "OWNER_NOT_ASSIGNED",
+      "reviewCondition": "Next modification, role accessibility review, or explicit migration item"
+    },
+    {
+      "path": "apps/clinic-portal/app/(clinic)/clinics/[clinicId]/locations/[locationId]/schedule/page.tsx",
+      "adoption": "SHARED_ADAPTER_ONLY_UNLESS_LISTED_IN_MIGRATION_STATUS",
+      "owner": "OWNER_NOT_ASSIGNED",
+      "reviewCondition": "Next modification, role accessibility review, or explicit migration item"
+    },
+    {
+      "path": "apps/clinic-portal/app/(clinic)/clinics/[clinicId]/locations/[locationId]/patients/page.tsx",
+      "adoption": "SHARED_ADAPTER_ONLY_UNLESS_LISTED_IN_MIGRATION_STATUS",
+      "owner": "OWNER_NOT_ASSIGNED",
+      "reviewCondition": "Next modification, role accessibility review, or explicit migration item"
+    },
+    {
+      "path": "apps/clinic-portal/app/forbidden/page.tsx",
+      "adoption": "SHARED_ADAPTER_ONLY_UNLESS_LISTED_IN_MIGRATION_STATUS",
+      "owner": "OWNER_NOT_ASSIGNED",
+      "reviewCondition": "Next modification, role accessibility review, or explicit migration item"
+    },
+    {
+      "path": "apps/clinic-portal/app/(clinic)/clinics/[clinicId]/locations/[locationId]/patients/[patientId]/page.tsx",
+      "adoption": "SHARED_ADAPTER_ONLY_UNLESS_LISTED_IN_MIGRATION_STATUS",
+      "owner": "OWNER_NOT_ASSIGNED",
+      "reviewCondition": "Next modification, role accessibility review, or explicit migration item"
+    },
+    {
+      "path": "apps/clinic-portal/app/telemed/vet/page.tsx",
+      "adoption": "SHARED_ADAPTER_ONLY_UNLESS_LISTED_IN_MIGRATION_STATUS",
+      "owner": "OWNER_NOT_ASSIGNED",
+      "reviewCondition": "Next modification, role accessibility review, or explicit migration item"
+    }
+  ]
+}

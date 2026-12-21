@@ -1,3 +1,4 @@
+import {clinicName,timezoneLabel} from '@/ui/product-display';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Pressable, Text, View } from 'react-native';
 import { useQuery } from '@tanstack/react-query';
@@ -8,7 +9,7 @@ import { medicalSharingApi, type MedicalSharingApi, type MedicalShare, type Owne
 
 const refKey=(ref:ResourceRef)=>`${ref.type}:${ref.id}`;
 const secureKey=()=>{const value=globalThis.crypto?.randomUUID?.();if(!value)throw new Error('SECURE_RANDOM_UNAVAILABLE');return value;};
-const date=(value:string,timezone?:string)=>new Intl.DateTimeFormat('ru-RU',{dateStyle:'medium',timeStyle:'short',...(timezone?{timeZone:timezone}:{})}).format(new Date(value));
+const date=(value:string,timezone='UTC')=>new Intl.DateTimeFormat('ru-RU',{dateStyle:'medium',timeStyle:'short',timeZone:timezone}).format(new Date(value))+' · '+timezoneLabel(timezone);
 
 export function MedicalSharingScreen({onBack,initialHoldId,api=medicalSharingApi}:{onBack():void;initialHoldId?:string;api?:MedicalSharingApi}){
   const {session}=useSession();
@@ -19,17 +20,17 @@ function SharingJourney({credential,cacheScope,api,onBack,initialHoldId}:{initia
   const query=useQuery({queryKey:['owner',cacheScope,'medical-sharing-appointments'],enabled:Boolean(credential),queryFn:({signal})=>api.appointments(credential!,signal)});
   const direct = initialHoldId ? query.data?.find(item=>item.holdId===initialHoldId) : null;
   if(initialHoldId && !query.isError && direct?.appointmentId && credential)return <AppointmentSharing key={direct.appointmentId} appointment={direct} credential={credential} api={api} onBack={onBack}/>;
-  if(initialHoldId && query.isSuccess && !direct?.appointmentId)return <Screen title="Медицинские данные"><StateMessage kind="empty" title="Для этой записи предоставление доступа недоступно"/><Button label="Назад к записи" onPress={onBack}/></Screen>;
+  if(initialHoldId && query.isSuccess && !direct?.appointmentId)return <Screen navigation={false} title="Медицинские данные"><StateMessage kind="empty" title="Для этой записи предоставление доступа недоступно"/><Button label="Назад к записи" onPress={onBack}/></Screen>;
   if(appointment&&credential)return <AppointmentSharing key={appointment.appointmentId!} appointment={appointment} credential={credential} api={api} onBack={()=>setAppointment(null)}/>;
   const entries=credential&&!query.isError?query.data?.filter(item=>item.appointmentId):undefined;
-  return <Screen title="Мои записи — медицинские данные" onBack={onBack} backLabel="Назад в личный кабинет">
+  return <Screen navigation={false} title="Мои записи — медицинские данные" onBack={onBack} backLabel="Назад в личный кабинет">
     <Text>Выберите запись, чтобы поделиться конкретными медицинскими данными с принимающей клиникой или отозвать доступ.</Text>
     {!credential?<StateMessage kind="forbidden" title="Для доступа к записям войдите в аккаунт"/>:null}
     {credential&&query.isPending?<StateMessage kind="loading" title="Загружаем записи"/>:null}
     {query.isError?<StateMessage kind="error" title="Не удалось загрузить записи" action={<Button label="Повторить" onPress={()=>{void query.refetch();}}/>}/>:null}
     {entries?.length===0?<StateMessage kind="empty" title="У вас пока нет подтверждённых записей"/>:null}
     {entries?.map(item=><Card key={item.appointmentId!}>
-      <Text>{item.clinic.name}</Text><Text>{item.clinic.address}</Text><Text>{item.pet.name} · {date(item.startsAt)}</Text>
+      <Text>{clinicName(item.clinic.name)}</Text><Text>{item.clinic.address}</Text><Text>{item.pet.name} · {date(item.startsAt,item.timezone)}</Text>
       <Button variant="secondary" label={['CONFIRMED','RESCHEDULE_PROPOSED','COMPLETED'].includes(item.state)?'Поделиться медицинскими данными':'Просмотреть предоставленный доступ'} onPress={()=>setAppointment(item)}/>
     </Card>)}
   </Screen>;
@@ -84,12 +85,12 @@ function AppointmentSharing({appointment,credential,api,onBack}:{appointment:Own
     }finally{if(generation.current===current){setSending(false);busy.current=false;}}
   };
   const frozen=Boolean(command)||sending;
-  return <Screen title="Поделиться медицинскими данными" onBack={onBack} backLabel="Назад к записям" backDisabled={sending||uncertain}>
+  return <Screen navigation={false} title="Поделиться медицинскими данными" onBack={onBack} backLabel="Назад к записям" backDisabled={sending||uncertain}>
     {loading?<StateMessage kind="loading" title="Загружаем данные доступа"/>:null}
     {error?<StateMessage kind="error" title={error}/>:null}
     {notice?<Text accessibilityRole="alert" accessibilityLiveRegion="polite">{notice}</Text>:null}
     {context?<>
-      <Card><Text>Клиника: {context.clinic.displayName}</Text><Text>{context.clinic.locationAddress}</Text><Text>Запись: {date(context.appointment.startsAt,context.appointment.timezone)}</Text><Text>Питомец: {context.pet.displayName}</Text></Card>
+      <Card><Text>Клиника: {clinicName(context.clinic.displayName)}</Text><Text>{context.clinic.locationAddress}</Text><Text>Запись: {date(context.appointment.startsAt,context.appointment.timezone)}</Text><Text>Питомец: {context.pet.displayName}</Text></Card>
       <Text>Это разрешение на доступ к выбранным медицинским ресурсам, а не согласие на обработку всех персональных данных. Доступ предоставляется только выбранным данным для этой записи. Новые результаты и документы не будут добавлены автоматически.</Text>
       {!context.eligible?<Text>Для этой записи новый доступ предоставить нельзя. Ранее предоставленный доступ можно отозвать.</Text>:<>
         <Text accessibilityRole="header" style={{fontSize:18,fontWeight:'700'}}>Выберите данные</Text><Text>Выбрано ресурсов: {selected.length}. Добавятся только отмеченные пункты.</Text>

@@ -49,8 +49,10 @@ export interface SlotRow {
 export interface HoldRow {
   id: string;
   slot_id: string;
-  owner_id: string;
-  pet_id: string;
+  owner_id: string|null;
+  pet_id: string|null;
+  subject_kind?:'OWNER'|'GUEST';
+  guest_context_id?:string|null;
   state: HoldState;
   expires_at: Date;
   confirmation_sla_expires_at?: Date | null;

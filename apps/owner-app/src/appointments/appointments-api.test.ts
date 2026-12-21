@@ -11,4 +11,14 @@ describe('Owner appointments authority mapping',()=>{
  it('never sends unavailable cancellation',async()=>{const request=jest.fn();await expect(createAppointmentsApi({request}).cancel('owner',parseAppointmentDetail({...appointmentFixture,cancellation:{...appointmentFixture.cancellation,canCancel:false}},holdId),otherId)).rejects.toThrow();expect(request).not.toHaveBeenCalled();});
  it('preserves clinic cancellation authority and reason without inventing history',()=>{const detail=parseAppointmentDetail({...appointmentFixture,appointmentLifecycle:{state:'CANCELLED_BY_CLINIC',reasonText:'Synthetic reason'}},holdId);expect(detail.appointmentLifecycle).toEqual({state:'CANCELLED_BY_CLINIC',reasonText:'Synthetic reason'});expect(parseAppointmentDetail(appointmentFixture,holdId).appointmentLifecycle).toBeUndefined();});
  it('rejects an unknown cancellation lifecycle',()=>expect(()=>parseAppointmentDetail({...appointmentFixture,appointmentLifecycle:{state:'ASSUME_CANCELLED',reasonText:null}},holdId)).toThrow());
+ it('retains optional informational cost without breaking older responses',()=>{expect(parseAppointmentDetail(appointmentFixture,holdId).service.priceAmount).toBeUndefined();expect(parseAppointmentDetail({...appointmentFixture,service:{name:'Осмотр',priceAmount:'1500.50',currency:'RUB'}},holdId).service).toMatchObject({priceAmount:'1500.50',currency:'RUB'});});
+ it.each([{priceAmount:'-1',currency:'RUB'},{priceAmount:'NaN',currency:'RUB'},{priceAmount:1500,currency:'RUB'},{priceAmount:'1',currency:'rub'}])('rejects malformed optional cost %p',cost=>expect(()=>parseAppointmentDetail({...appointmentFixture,service:{name:'Осмотр',...cost}},holdId)).toThrow());
+});
+
+describe('independent clinical lifecycle projections',()=>{
+ it.each(['NOT_STARTED','IN_PROGRESS','COMPLETED','INCOMPLETE'])('renders authoritative %s without using scheduled time',visitState=>{
+  const clinicalWorkflow={bookingState:'CONFIRMED',appointmentState:'CONFIRMED',visitState,documentState:'DRAFT',doctorName:'Synthetic clinician'};
+  expect(parseAppointmentDetail({...appointmentFixture,clinicalWorkflow},holdId).clinicalWorkflow).toEqual(clinicalWorkflow);
+ });
+ it.each([{visitState:'SIGNED',documentState:'DRAFT'},{visitState:'COMPLETED',documentState:'SIGNED'}])('rejects unsupported clinical/signature states %j',states=>expect(()=>parseAppointmentDetail({...appointmentFixture,clinicalWorkflow:{bookingState:'CONFIRMED',appointmentState:'CONFIRMED',doctorName:null,...states}},holdId)).toThrow());
 });

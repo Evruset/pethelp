@@ -1,6 +1,7 @@
 import type { ClinicSession } from '@/lib/auth/clinic-session';
 
 export type ManualConfirmationQueueItem = {
+  subjectKind?:'GUEST';guestContact?:{displayName:string|null;phone:string|null;phoneVerified:false};
   holdId: string;
   version: number;
   holdExpiresAt: string;
@@ -12,7 +13,7 @@ export type ManualConfirmationQueueItem = {
     endsAt: string;
   };
   pet: {
-    id: string;
+    id:string|null;
     name: string;
     species: string;
   };

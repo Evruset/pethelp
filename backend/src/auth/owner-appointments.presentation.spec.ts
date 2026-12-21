@@ -14,7 +14,7 @@ describe('ownerAppointmentPresentation', () => {
   it('does not expose a syncing status in history', () => {
     expect(ownerAppointmentPresentation('UNKNOWN_STATE', 'HISTORY')).toMatchObject({
       code: 'HISTORY_RECORDED',
-      label: 'Запись завершена',
+      label: 'Запись в истории',
       tone: 'neutral',
     });
   });
@@ -26,4 +26,9 @@ describe('ownerAppointmentPresentation', () => {
       tone: 'warning',
     });
   });
+});
+
+describe('authoritative rejection presentation',()=>{
+ it('distinguishes audited clinic rejection without changing released state',()=>{expect(ownerAppointmentPresentation('RELEASED','HISTORY',{clinicDeclined:true})).toMatchObject({label:'Отклонена',tone:'danger'});expect(ownerAppointmentPresentation('RELEASED','HISTORY')).toMatchObject({label:'Отменена'});expect(ownerAppointmentPresentation('CONFIRMED','ACTIVE',{clinicDeclined:true})).toMatchObject({label:'Подтверждена'});});
+ it('does not claim a clinical result was published merely because visit completed',()=>{expect(ownerAppointmentPresentation('COMPLETED','HISTORY').description).not.toContain('Заключение врача сохранено');});
 });

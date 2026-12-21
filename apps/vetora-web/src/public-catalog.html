@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Клиники и услуги · Vetora</title>
+<link rel="stylesheet" href="/styles.css">
+<style>
+  [hidden] { display: none !important; }
+  #catalog-header .nav { display: flex; }
+  #catalog-search { grid-template-columns: minmax(0, 1fr) auto; }
+  body[data-demo-catalog] .skip:not(:focus) { opacity: 0; pointer-events: none; }
+  .demo-scale { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; margin: 0 0 14px; }
+  .demo-scale select, .demo-slot-controls select {
+    min-height: 42px; max-width: 100%; padding: 8px 12px; border: 1px solid var(--border);
+    border-radius: 10px; background: var(--surface); color: var(--ink);
+  }
+  .demo-branch-photo, .demo-doctor-photo { width: 100%; background-color: var(--soft); }
+  .demo-branch-photo { aspect-ratio: 1672 / 941; background-image: url('/demo-media/demo-clinics.png'); background-size: 300% 300%; }
+  .demo-doctor-photo { aspect-ratio: 1; border-radius: 10px; background-image: url('/demo-media/demo-doctors.png'); background-size: 400% 300%; }
+  #catalog-results .demo-clinic-card { display: block; overflow: hidden; }
+  #catalog-comparison .demo-branch-photo { border-radius: 9px; }
+  #demo-branch-cover { max-width: 520px; margin: 0 0 12px; border-radius: 14px; overflow: hidden; }
+  .demo-doctor-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(144px, 100%), 1fr)); gap: 12px; }
+  .demo-doctor-grid article h3 { margin-top: 8px; }
+  .demo-slot-controls { display: flex; gap: 12px; flex-wrap: wrap; margin: 10px 0; }
+  .demo-slot-controls label { display: grid; gap: 4px; min-width: 0; max-width: 100%; }
+  #demo-time-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+  #demo-time-buttons button[aria-pressed="true"] { background: var(--soft); border-color: var(--primary); }
+  #demo-slots-panel { overflow-wrap: anywhere; }
+  #demo-doctors .btn, #demo-time-buttons .btn { height: auto; white-space: normal; text-align: left; }
+  #catalog-results .clinic-photo { object-fit: contain; }
+  .catalog-compare-toggle { display: flex; width: fit-content; max-width: 100%; margin-top: 6px; }
+  .catalog-compare-toggle[aria-pressed="true"] { background: var(--soft); border-color: var(--primary); }
+  #catalog-compare-toolbar { margin-block: 12px; }
+  #catalog-comparison { width: min(1020px, calc(100vw - 28px)); }
+  #catalog-comparison .v-compare-grid {
+    grid-template-columns: repeat(auto-fit, minmax(min(215px, 100%), 1fr));
+  }
+  #catalog-comparison .v-compare-grid > div { overflow-wrap: anywhere; }
+  #catalog-comparison .v-compare-grid img { object-fit: contain; background: var(--soft); }
+  #catalog-comparison h3 { font-size: 16px; margin: 6px 0; }
+  #catalog-comparison ul { padding-inline-start: 18px; font-size: 13px; }
+  #clinic-prices li:focus { outline: 2px solid var(--focus); outline-offset: 3px; }
+  #clinic-prices li[aria-current="true"] { font-weight: 700; }
+  @media (max-width: 580px) {
+    #catalog-search { grid-template-columns: 1fr; }
+  }
+</style>
+<script defer src="/assets.js"></script>
+<script defer src="/catalog-mode.js"></script>
+<script defer src="/public-catalog.js"></script>
+</head>
+<body>
+<a class="skip" href="#main">Перейти к содержимому</a>
+<div class="page-wrap">
+  <header class="header" id="catalog-header">
+    <a class="brand" href="/catalog" aria-label="Vetora — каталог клиник"><img id="catalog-logo" alt=""><span>Vetora</span></a>
+    <nav class="nav" aria-label="Навигация">
+      <a href="/catalog" aria-current="page">Клиники</a>
+      <a href="/" id="catalog-reference">Главная</a>
+    </nav>
+  </header>
+  <main id="main" tabindex="-1">
+
+    <section id="catalog-list">
+      <div class="page-title"><h1>Клиники и услуги</h1></div>
+      <form class="v-search-row" id="catalog-search" role="search" hidden>
+        <label class="field-shell">
+          <span class="sr-only">Название, адрес или услуга</span>
+          <input type="search" id="catalog-query" placeholder="Название, адрес или услуга" maxlength="100">
+        </label>
+        <button type="reset" class="btn">Сбросить поиск</button>
+      </form>
+      <label class="demo-scale" id="demo-scale-control" hidden>Масштаб клиники
+        <select id="demo-scale">
+          <option value="">Все клиники</option>
+          <option value="medium">Средняя клиника</option>
+          <option value="large">Крупная сеть</option>
+          <option value="major">Крупнейшая сеть</option>
+        </select>
+      </label>
+      <p id="catalog-status" role="status"></p>
+      <button type="button" class="btn" id="catalog-retry" hidden>Повторить загрузку</button>
+      <div class="v-result-toolbar" id="catalog-compare-toolbar" hidden>
+        <span id="catalog-compare-count" role="status"></span>
+        <div class="section-controls">
+          <button type="button" class="btn" id="catalog-compare-clear">Сбросить выбор</button>
+          <button type="button" class="btn primary" id="catalog-compare-open">Открыть сравнение</button>
+        </div>
+      </div>
+      <div id="catalog-results" class="clinic-grid"></div>
+      <section class="section" id="service-results" hidden>
+        <div class="section-head"><h2>Услуги</h2></div>
+        <p id="service-status" role="status"></p>
+        <button type="button" class="btn" id="service-retry" hidden>Повторить поиск услуг</button>
+        <div id="service-offers" class="service-grid"></div>
+      </section>
+    </section>
+    <section id="catalog-detail" hidden>
+      <a class="text-link" href="#clinics">← К списку клиник</a>
+      <div class="page-title"><h1 id="clinic-name" tabindex="-1">Карточка клиники</h1></div>
+      <div id="demo-branch-cover" hidden></div>
+      <div id="clinic-contacts"></div>
+      <p id="clinic-status" role="status"></p>
+      <button type="button" class="btn" id="clinic-retry" hidden>Повторить загрузку</button>
+      <section class="v-white-card v-catalog-list" id="clinic-services" hidden>
+        <h2>Услуги и цены</h2>
+        <div id="clinic-prices"></div>
+      </section>
+      <section class="section" id="demo-doctors" hidden>
+        <div class="section-head"><h2>Врачи филиала</h2></div>
+        <div id="demo-doctor-grid" class="demo-doctor-grid"></div>
+      </section>
+      <section class="section v-white-card v-catalog-list" id="demo-slots-panel" hidden>
+        <h2 id="demo-slots-title" tabindex="-1">Свободное время</h2>
+        <div class="demo-slot-controls">
+          <label>Услуга <select id="demo-service"></select></label>
+          <label>Врач <select id="demo-doctor"></select></label>
+        </div>
+        <p id="demo-slot-status" role="status"></p>
+        <div id="demo-time-buttons"></div>
+        <p id="demo-selection" role="status"></p>
+      </section>
+    </section>
+  </main>
+</div>
+<dialog id="catalog-comparison" aria-labelledby="catalog-compare-title">
+  <div class="dialog-content">
+    <div class="dialog-head">
+      <h2 id="catalog-compare-title">Сравнение клиник</h2>
+      <button type="button" class="btn" id="catalog-compare-close" autofocus>Закрыть</button>
+    </div>
+    <p id="catalog-comparison-note">Услуги и справочные цены опубликованы выбранными филиалами.</p>
+    <div class="v-compare-grid" id="catalog-compare-grid"></div>
+  </div>
+</dialog>
+</body>
+</html>

@@ -35,7 +35,27 @@
     ".next/types/**/*.ts",
     ".next/dev/types/**/*.ts",
     ".next-vethelp-canonical/types/**/*.ts",
-    ".next-vethelp-canonical/dev/types/**/*.ts"
+    ".next-vethelp-canonical/dev/types/**/*.ts",
+    ".next-design-system/types/**/*.ts",
+    ".next-design-system/dev/types/**/*.ts",
+    ".next-design-system-isolated/types/**/*.ts",
+    ".next-design-system-isolated/dev/types/**/*.ts",
+    ".next-design-system-production/types/**/*.ts",
+    ".next-design-system-production/dev/types/**/*.ts",
+    ".next-ux02c/types/**/*.ts",
+    ".next-ux02c/dev/types/**/*.ts",
+    ".next-ux03/types/**/*.ts",
+    ".next-ux03/dev/types/**/*.ts",
+    ".next-ux03-mock/types/**/*.ts",
+    ".next-ux03-mock/dev/types/**/*.ts",
+    ".next-ux03-preview/types/**/*.ts",
+    ".next-ux03-preview/dev/types/**/*.ts",
+    ".next-clinical-workflow-01/types/**/*.ts",
+    ".next-clinical-workflow-01/dev/types/**/*.ts",
+    ".next-clinical-safety-01a-repair/types/**/*.ts",
+    ".next-clinical-safety-01a-repair/dev/types/**/*.ts",
+    ".next-owner-booking-rework/types/**/*.ts",
+    ".next-owner-booking-rework/dev/types/**/*.ts"
   ],
   "exclude": [
     "node_modules"

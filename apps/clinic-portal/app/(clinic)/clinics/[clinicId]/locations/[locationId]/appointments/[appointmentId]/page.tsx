@@ -1,12 +1,13 @@
+import {isJournalDay} from '@/lib/journal-day';
 import { notFound } from 'next/navigation';
 import { ClinicAppointmentDetail } from '@/components/appointments/ClinicAppointmentDetail';
-import { isClinicAppointmentsRegistryEnabled } from '@/app/design-system/feature-flags';
+import { isClinicAppointmentsRegistryEnabled,isClinicPatientsRegistryEnabled } from '@/app/design-system/feature-flags';
 import { canAccessClinicLocation, getClinicSession } from '@/lib/auth/clinic-session';
 import { getEffectiveSession, hasCapability, hasClinicScope } from '@/lib/auth/effective-session';
 
 export const dynamic = 'force-dynamic';
 
-type PageProps = { params: Promise<{ clinicId: string; locationId: string; appointmentId: string }> };
+type PageProps = { params: Promise<{ clinicId: string; locationId: string; appointmentId: string }>; searchParams:Promise<{day?:string}> };
 
 function State({ unavailable = false }: { unavailable?: boolean }) {
   return (
@@ -23,16 +24,17 @@ function State({ unavailable = false }: { unavailable?: boolean }) {
   );
 }
 
-export default async function ClinicAppointmentDetailPage({ params }: PageProps) {
+export default async function ClinicAppointmentDetailPage({ params,searchParams }: PageProps) {
   if (!isClinicAppointmentsRegistryEnabled()) notFound();
   const { clinicId, locationId, appointmentId } = await params;
+  const query=await searchParams;
   const session = await getClinicSession();
   if (!session || !canAccessClinicLocation(session, clinicId, locationId)) return <State />;
   try {
     const effective = await getEffectiveSession(session);
     if (!hasCapability(effective, 'appointment.registry.read')
       || !hasClinicScope(effective, clinicId, locationId)) return <State />;
-    return <ClinicAppointmentDetail clinicId={clinicId} locationId={locationId} appointmentId={appointmentId} />;
+    return <ClinicAppointmentDetail clinicId={clinicId} locationId={locationId} appointmentId={appointmentId} journalDay={isJournalDay(query.day)?query.day:undefined} patientsEnabled={isClinicPatientsRegistryEnabled()} />;
   } catch {
     return <State unavailable />;
   }

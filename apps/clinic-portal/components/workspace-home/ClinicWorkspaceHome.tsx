@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import {Button} from '@/app/design-system';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useEffectiveSession } from '@/components/auth/EffectiveSessionProvider';
 import {
@@ -19,7 +20,7 @@ export function workspaceActionHref(basePath: string, action: WorkspaceAction): 
   throw new Error('UNSUPPORTED_WORKSPACE_ACTION');
 }
 
-export function ClinicWorkspaceHome({ clinicId, locationId }: { clinicId: string; locationId: string }) {
+export function ClinicWorkspaceHome({ clinicId, locationId,patientsEnabled=false }: { clinicId: string; locationId: string;patientsEnabled?:boolean }) {
   const effective = useEffectiveSession();
   const [ownedSnapshot, setOwnedSnapshot] = useState<{ identityKey: string; value: WorkspaceSnapshot } | null>(null);
   const [state, setState] = useState<ViewState>('idle');
@@ -99,7 +100,7 @@ export function ClinicWorkspaceHome({ clinicId, locationId }: { clinicId: string
   if (!hasExactScope || state === 'forbidden') return <WorkspaceFeedback alert title="Нет доступа к этой локации." />;
   if (state === 'technical' || !snapshot) return <WorkspaceFeedback alert title="Рабочее пространство временно недоступно." action="Повторить загрузку" onAction={() => void load(false, true)} />;
 
-  return <WorkspaceContent snapshot={snapshot} clinicId={clinicId} locationId={locationId} stale={stale} refreshing={refreshing} loadedAt={loadedAt} onRefresh={(restoreFocus) => void load(true, restoreFocus)} />;
+  return <WorkspaceContent snapshot={snapshot} clinicId={clinicId} locationId={locationId} patientsEnabled={patientsEnabled} stale={stale} refreshing={refreshing} loadedAt={loadedAt} onRefresh={(restoreFocus) => void load(true, restoreFocus)} />;
 }
 
 function WorkspaceFeedback({ title, busy = false, alert = false, action, onAction }: { title: string; busy?: boolean; alert?: boolean; action?: string; onAction?: () => void }) {
@@ -109,7 +110,7 @@ function WorkspaceFeedback({ title, busy = false, alert = false, action, onActio
   </section>;
 }
 
-function WorkspaceContent({ snapshot, clinicId, locationId, stale, refreshing, loadedAt, onRefresh }: { snapshot: WorkspaceSnapshot; clinicId: string; locationId: string; stale: boolean; refreshing: boolean; loadedAt: number | null; onRefresh: (restoreFocus?: boolean) => void }) {
+function WorkspaceContent({ snapshot, clinicId, locationId,patientsEnabled, stale, refreshing, loadedAt, onRefresh }: { patientsEnabled:boolean;snapshot: WorkspaceSnapshot; clinicId: string; locationId: string; stale: boolean; refreshing: boolean; loadedAt: number | null; onRefresh: (restoreFocus?: boolean) => void }) {
   const basePath = `/clinics/${clinicId}/locations/${locationId}`;
   const visible = snapshot.sections.filter((section) => section.availability !== 'NOT_AUTHORIZED');
   const operational = visible.filter((section) => section.availability === 'AVAILABLE');
@@ -117,47 +118,51 @@ function WorkspaceContent({ snapshot, clinicId, locationId, stale, refreshing, l
     ? section.facts.waitingCount === 0 && section.facts.requiresActionCount === 0
     : section.facts.requiresActionCount === 0);
   const veterinarianOnly = visible.length === 1 && visible[0].kind === 'VETERINARIAN' && visible[0].availability === 'NOT_CONFIGURED';
-  const lastUpdated = loadedAt ? new Intl.DateTimeFormat('ru-RU', { hour: '2-digit', minute: '2-digit', second: '2-digit' }).format(loadedAt) : '—';
+  const zone=snapshot.context?.timezone??'UTC';
+  const zoneLabel=snapshot.context?.timezone?(zone==='Europe/Moscow'?'МСК':zone):'UTC · часовой пояс филиала не передан';
+  const today=new Intl.DateTimeFormat('ru-RU',{day:'numeric',month:'long',timeZone:zone}).format(new Date(snapshot.serverNow));
+  const lastUpdated=new Intl.DateTimeFormat('ru-RU',{hour:'2-digit',minute:'2-digit',second:'2-digit',timeZone:zone}).format(new Date(snapshot.generatedAt));
 
-  return <main className="vh-workspace" aria-labelledby="workspace-heading">
+  return <main className="vh-workspace vh-ds-workspace" data-layout="wide" aria-labelledby="workspace-heading">
     <header className="vh-workspace-header">
-      <div><p className="vh-workspace-eyebrow">Операционная сводка локации</p><h2 id="workspace-heading" tabIndex={-1}>Рабочее пространство</h2><p>Последнее обновление: <time>{lastUpdated}</time></p></div>
-      <button className="vh-workspace-button" type="button" onClick={() => onRefresh()} aria-busy={refreshing || undefined} disabled={refreshing}>Обновить данные</button>
+      <div><h1 id="workspace-heading" tabIndex={-1}>Сегодня</h1><p>{today} · заявки и приёмы филиала · {zoneLabel}</p><p className="vh-workspace-updated">Обновлено: <time>{lastUpdated}</time></p></div>
+      <Button variant="secondary" type="button" onClick={()=>onRefresh()} aria-busy={refreshing||undefined} disabled={refreshing}>Обновить данные</Button>
     </header>
     <p className="sr-only" role="status" aria-live="polite">{refreshing ? 'Обновляем рабочее пространство.' : ''}</p>
     {stale && <div className="vh-workspace-banner" role="status"><strong>Данные могут быть устаревшими.</strong><span> Последнее успешное обновление: {lastUpdated}.</span><button type="button" onClick={() => onRefresh(true)} disabled={refreshing}>Повторить обновление</button></div>}
-    {operationalEmpty && <p className="vh-workspace-empty" role="status">Сейчас нет срочных операционных задач.</p>}
+    {operationalEmpty && <p className="vh-workspace-empty" role="status">В этой сводке нет доступных задач.</p>}
     {veterinarianOnly && <p className="vh-workspace-empty" role="status">Персональная сводка врача пока не подключена.</p>}
     {visible.length === 0 && <p className="vh-workspace-empty" role="status">Нет доступных сводок для этой учётной записи.</p>}
-    <WorkspaceQuickActions clinicId={clinicId} locationId={locationId} sections={visible}/>
-    <div className="vh-workspace-grid">{visible.map((section) => <WorkspaceCard key={section.kind} section={section} basePath={basePath} />)}</div>
+    <p className="text-sm text-slate-600">Сначала обработайте входящие заявки, затем проверьте приёмы и расписание. Подтверждённая запись ещё не означает завершённый приём.</p><WorkspaceQuickActions clinicId={clinicId} locationId={locationId} patientsEnabled={patientsEnabled}/>
+    <div className="vh-workspace-grid">{visible.filter(section=>section.kind==='QUEUE'||section.kind==='APPOINTMENTS').map((section) => <WorkspaceCard key={section.kind} section={section} basePath={basePath} zone={zone} zoneLabel={zoneLabel} />)}</div>
+
   </main>;
 }
 
-const sectionNames: Record<WorkspaceSection['kind'], string> = { QUEUE: 'Очередь', SCHEDULE: 'Расписание', APPOINTMENTS: 'Приёмы', VETERINARIAN: 'Работа врача', QUALITY: 'Качество' };
-function WorkspaceCard({ section, basePath }: { section: WorkspaceSection; basePath: string }) {
-  if (section.availability === 'NOT_CONFIGURED') return <article className="vh-workspace-card vh-workspace-card--info"><h3>{sectionNames[section.kind]}</h3><p>Сводка раздела пока не настроена.</p></article>;
-  if (section.availability === 'TEMPORARILY_UNAVAILABLE') return <article className="vh-workspace-card vh-workspace-card--error"><h3>{sectionNames[section.kind]}</h3><p>Данные раздела временно недоступны.</p></article>;
+const sectionNames: Record<WorkspaceSection['kind'], string> = { QUEUE: 'Требуют ответа', SCHEDULE: 'Расписание', APPOINTMENTS: 'Приёмы сегодня', VETERINARIAN: 'Работа врача', QUALITY: 'Качество' };
+function WorkspaceCard({ section, basePath,zone,zoneLabel }: { section: WorkspaceSection; basePath: string;zone:string;zoneLabel:string }) {
+  if (section.availability === 'NOT_CONFIGURED') return <article className="vh-workspace-card vh-workspace-card--info"><h2>{sectionNames[section.kind]}</h2><p>Сводка раздела пока не настроена.</p></article>;
+  if (section.availability === 'TEMPORARILY_UNAVAILABLE') return <article className="vh-workspace-card vh-workspace-card--error"><h2>{sectionNames[section.kind]}</h2><p>Данные раздела временно недоступны.</p></article>;
   if (section.availability !== 'AVAILABLE') return null;
-  return <article className="vh-workspace-card vh-workspace-card--task"><h3>{sectionNames[section.kind]}</h3>
-    {section.kind === 'QUEUE' ? <QueueFacts section={section} /> : <AppointmentFacts section={section} />}
+  return <article className={`vh-workspace-card vh-workspace-card--task${section.kind==='QUEUE'?' vh-workspace-card--queue':''}`}><h2>{sectionNames[section.kind]}</h2>
+    {section.kind === 'QUEUE' ? <QueueFacts section={section} /> : <AppointmentFacts section={section} zone={zone} zoneLabel={zoneLabel} />}
     <Link className="vh-workspace-action" href={workspaceActionHref(basePath, section.action)}>{section.kind === 'QUEUE' ? 'Открыть очередь' : 'Открыть приёмы'}</Link>
   </article>;
 }
 
 const displayCount = (value: number) => value === 999 ? '999+' : String(value);
 function QueueFacts({ section }: { section: Extract<WorkspaceSection, { kind: 'QUEUE'; availability: 'AVAILABLE' }> }) {
-  const sla = { NONE: 'Нет риска', DUE_SOON: 'Требуется внимание', OVERDUE: 'SLA просрочен', UNKNOWN: 'Состояние уточняется' }[section.facts.slaRisk];
+  const sla = { NONE: 'Нет риска', DUE_SOON: 'Требуется внимание', OVERDUE: 'Срок ответа прошёл', UNKNOWN: 'Состояние уточняется' }[section.facts.slaRisk];
   const age = { NONE: 'Нет ожидающих', LT_5_MIN: 'Менее 5 минут', '5_TO_10_MIN': '5–10 минут', '10_TO_30_MIN': '10–30 минут', GT_30_MIN: 'Более 30 минут' }[section.facts.oldestWaitAgeBucket];
-  return <><dl className="vh-workspace-facts"><div><dt>Ожидают</dt><dd>{displayCount(section.facts.waitingCount)}</dd></div><div><dt>Требуют действия</dt><dd>{displayCount(section.facts.requiresActionCount)}</dd></div></dl><p><strong>SLA:</strong> {sla}</p><p>Самое долгое ожидание: {age}</p></>;
+  return <><dl className="vh-workspace-facts"><div><dt>Ожидают</dt><dd>{displayCount(section.facts.waitingCount)}</dd></div><div><dt>Срок ответа близок или прошёл</dt><dd>{displayCount(section.facts.requiresActionCount)}</dd></div></dl><p><strong>Срок ответа:</strong> {sla}</p><p>Самое долгое ожидание: {age}</p></>;
 }
-function AppointmentFacts({ section }: { section: Extract<WorkspaceSection, { kind: 'APPOINTMENTS'; availability: 'AVAILABLE' }> }) {
-  return <><dl className="vh-workspace-facts"><div><dt>Сегодня</dt><dd>{displayCount(section.facts.todayCount)}</dd></div><div><dt>Требуют действия</dt><dd>{displayCount(section.facts.requiresActionCount)}</dd></div></dl><p>Следующий приём: {section.facts.nextScheduledAt ? new Intl.DateTimeFormat('ru-RU', { hour: '2-digit', minute: '2-digit' }).format(new Date(section.facts.nextScheduledAt)) : 'не запланирован'}</p></>;
+function AppointmentFacts({ section,zone,zoneLabel }: { section: Extract<WorkspaceSection, { kind: 'APPOINTMENTS'; availability: 'AVAILABLE' }>;zone:string;zoneLabel:string }) {
+  return <><dl className="vh-workspace-facts"><div><dt>Сегодня</dt><dd>{displayCount(section.facts.todayCount)}</dd></div><div><dt>Прошедшие приёмы требуют проверки</dt><dd>{displayCount(section.facts.requiresActionCount)}</dd></div></dl><p>Следующий приём: {section.facts.nextScheduledAt ? new Intl.DateTimeFormat('ru-RU', {day:'numeric',month:'long', hour: '2-digit', minute: '2-digit',timeZone:zone }).format(new Date(section.facts.nextScheduledAt))+' · '+zoneLabel : 'не запланирован'}</p></>;
 }
 
-function WorkspaceQuickActions({clinicId,locationId,sections}:{clinicId:string;locationId:string;sections:WorkspaceSection[]}){
+function WorkspaceQuickActions({clinicId,locationId,patientsEnabled}:{clinicId:string;locationId:string;patientsEnabled:boolean}){
  const access=useEffectiveSession(),base=`/clinics/${clinicId}/locations/${locationId}`;
  if(access.loading||access.error||!access.hasClinicScope(clinicId,locationId))return null;
- const links=[...(sections.some(s=>s.kind==='QUEUE'&&s.availability==='AVAILABLE')?[{href:'queue',label:'Разобрать заявки',cap:'booking.queue.read'}]:[]),...(sections.some(s=>s.kind==='APPOINTMENTS'&&s.availability==='AVAILABLE')?[{href:'appointments',label:'Открыть записи',cap:'appointment.registry.read'}]:[]),{href:'schedule',label:'Посмотреть расписание',cap:'schedule.read'},{href:'vet/visits',label:'Открыть приёмы филиала',cap:'clinical.visit.workspace.read'}].filter(link=>access.hasCapability(link.cap));
- return links.length?<nav className="vh-product-quick-actions" aria-label="Быстрые действия">{links.map(link=><Link key={link.href} href={`${base}/${link.href}`}>{link.label}</Link>)}</nav>:null;
+ const links=[{href:'schedule',label:'Расписание',cap:'schedule.read'},...(patientsEnabled?[{href:'patients',label:'Пациенты',cap:'patient.admin.read'}]:[]),{href:'schedule#schedule-services',label:'Услуги и цены',cap:'schedule.read'},{href:'schedule#schedule-staff',label:'Специалисты',cap:'schedule.read'},{href:'vet/visits',label:'Открыть приёмы филиала',cap:'clinical.visit.workspace.read'}].filter(link=>access.hasCapability(link.cap));
+ return links.length?<nav className="vh-product-quick-actions" aria-label="Быстрые действия">{links.map(link=>link.href.includes('#')?<a key={link.href} href={`${base}/${link.href}`}>{link.label}</a>:<Link key={link.href} href={`${base}/${link.href}`}>{link.label}</Link>)}</nav>:null;
 }

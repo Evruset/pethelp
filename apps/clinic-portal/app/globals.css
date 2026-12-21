@@ -1,7 +1,12 @@
-@import "tailwindcss";
+@import "tailwindcss" source(none);
+@source ".";
+@source "../components";
+@source "../lib";
+@import "./design-tokens.generated.css";
+@import "./design-system/system.css";
 
 :root {
-  /* Native adapter for docs/v50/design-tokens.json. Keep --vh-* aliases stable. */
+  /* Legacy fallback values. Active html:root adapter is generated from packages/design-system/tokens.json; historical contract unchanged. */
   --vh-color-surface-canvas: #f6f8fb;
   --vh-color-surface-default: #ffffff;
   --vh-color-content-default: #182230;
@@ -40,7 +45,7 @@
   --vh-critical-bg: #fff1f2;
   --vh-success: #08753f;
   --vh-shadow: 0 18px 60px rgba(16, 24, 40, 0.10);
-  --vh-sidebar-width: 264px;
+  --vh-sidebar-width: var(--ds-layout-sidebar-clinic);
   color-scheme: light;
 }
 
@@ -59,7 +64,7 @@
 .vh-workspace-feedback { max-width: 720px; margin: 24px auto; }
 .vh-workspace-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; align-items: stretch; }
 .vh-workspace-card { min-width: 0; padding: 20px; border-radius: 18px; border: 1px solid #d5e2dc; background: #fff; box-shadow: 0 8px 24px rgb(22 61 49 / 7%); }
-.vh-workspace-card h3 { margin: 0 0 16px; font-size: 1.2rem; }
+.vh-workspace-card h2 { margin: 0 0 16px; font-size: 1.2rem; }
 .vh-workspace-card--task { border-top: 5px solid #23836a; }
 .vh-workspace-card--info { background: #f7f9f8; color: #485750; }
 .vh-workspace-card--error { border-color: #b85850; background: #fff4f2; }
@@ -437,7 +442,7 @@ html {
 
 /* V50 role-aware clinic shell. Legacy .vh-clinic-* selectors remain the rollback surface. */
 .vh-v50-clinic-shell {
-  --vh-sidebar-width: 264px;
+  --vh-sidebar-width: var(--ds-layout-sidebar-clinic);
 }
 
 .vh-v50-skip-link {
@@ -486,18 +491,16 @@ html {
   color: var(--vh-text);
 }
 
+.vh-v50-brand-logo {
+  flex: 0 0 auto;
+  width: 29px;
+  height: auto;
+}
+
 .vh-v50-nav-icon {
-  display: inline-flex;
-  flex: 0 0 28px;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  height: 28px;
-  border-radius: 9px;
-  background: color-mix(in srgb, var(--vh-primary) 12%, var(--vh-surface));
-  color: var(--vh-primary);
-  font-size: 12px;
-  font-weight: 850;
+  flex: 0 0 18px;
+  width: 18px;
+  height: 18px;
 }
 
 .vh-v50-nav-label {
@@ -542,7 +545,7 @@ html {
   text-align: right;
 }
 
-@media (min-width: 768px) and (max-width: 1120px) {
+@media (min-width: 768px) and (max-width: 1023px) {
   .vh-v50-clinic-shell {
     display: grid;
     grid-template-columns: 92px minmax(0, 1fr);
@@ -751,7 +754,7 @@ html {
 .vh-schedule-legend span { padding-left:10px; border-left:3px solid var(--vh-color-accent-default); }
 .vh-schedule-legend strong { margin-left:auto; color:var(--vh-color-content-default); }
 .vh-workspace { padding:24px clamp(16px,3vw,32px); }
-.vh-workspace-card h3 { line-height:1.35; }
+.vh-workspace-card h2 { line-height:1.35; }
 @media(max-width:640px) { .vh-product-quick-actions a { flex:1 1 auto; justify-content:center; } .vh-schedule-legend strong { margin-left:0; } }
 
 /* Batch04: shared professional forms, mobile operational rows and complete navigation. */
@@ -791,3 +794,149 @@ html {
 .vh-product-operations [id^="schedule-"] { scroll-margin-top:128px; }
 .vh-product-operations input, .vh-product-operations select { min-height:44px; }
 @media(max-width:700px) { .vh-product-edit-table td:nth-child(2) { grid-column:1/-1; } }
+
+/* PRODUCT-UI-PARITY-01: accepted Atlas composition with readable semantic tokens. */
+.vh-v50-clinic-shell {
+ --vh-color-accent-default:#2467E8;--vh-color-accent-soft:#eef4ff;
+ --vh-color-content-default:#19263d;--vh-color-content-muted:#52657d;
+ --vh-color-border-default:#edf0f4;--vh-shadow-card:0 2px 8px rgba(25,38,61,.04);
+ color:#19263d;background:#f6f8fb;
+}
+.vh-v50-clinic-shell .vh-clinic-sidebar{background:#fff;border-right:1px solid #edf0f4;box-shadow:none}
+.vh-v50-clinic-shell .vh-clinic-topbar{background:#fff;border-bottom:1px solid #edf0f4;min-height:76px}
+.vh-parity-scope{display:grid;gap:4px;min-width:0;font-size:14px;line-height:1.4}
+.vh-parity-scope strong{font-size:15px;color:#19263d}
+.vh-parity-scope span,.vh-parity-scope small{color:#52657d;overflow-wrap:anywhere}
+.vh-parity-role{margin:4px 0 0;font-size:13px;color:#52657d}
+.vh-v50-clinic-shell .vh-clinic-nav-item[data-selected=true],.vh-v50-clinic-shell .vh-clinic-bottom-nav-item[data-selected=true]{background:#eef4ff;color:#174fae;border-color:#dce7f8}
+.vh-v50-clinic-shell .vh-clinic-content{background:#f6f8fb}
+.vh-v50-clinic-shell .vh-workspace-header h1{font-size:28px;line-height:1.25;font-weight:700}
+.vh-v50-clinic-shell .vh-workspace-button,.vh-v50-clinic-shell button.bg-blue-700{background:#2467E8;color:#fff}
+.vh-v50-clinic-shell main{min-height:0;padding:24px}
+.vh-v50-clinic-shell table{font-size:14px}
+.vh-v50-clinic-shell th{font-size:12px;color:#52657d;text-transform:none;letter-spacing:0}
+.vh-v50-clinic-shell td{border-bottom:1px solid #edf0f4;overflow-wrap:anywhere;vertical-align:top}
+.vh-v50-clinic-shell button,.vh-v50-clinic-shell input,.vh-v50-clinic-shell select{min-height:44px}
+.vh-v50-clinic-shell .shadow-sm{box-shadow:0 2px 8px rgba(25,38,61,.04)}
+.vh-parity-config{margin-top:24px;border:1px solid #edf0f4;background:#fff;border-radius:12px;padding:16px}
+.vh-parity-config>summary{cursor:pointer;font-weight:700;font-size:16px;min-height:44px;align-content:center}
+.vh-parity-visit-grid{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(260px,.8fr);gap:24px;align-items:start}
+.vh-parity-visit-grid>section{padding:16px;background:#f6f8fb;border-radius:12px;margin-top:20px;min-width:0}
+.vh-v50-clinic-shell .vh-product-filters{background:#fff;border:1px solid #edf0f4;border-radius:12px;padding:16px}
+@media(max-width:1024px){.vh-parity-visit-grid{grid-template-columns:1fr}}
+@media(max-width:600px){.vh-v50-clinic-shell main{padding:16px}.vh-parity-scope{font-size:12px}.vh-parity-scope strong{font-size:14px}.vh-v50-clinic-shell .vh-clinic-topbar{padding:12px 16px}}
+.vh-parity-decision-button{border:1px solid #dce7f8;border-radius:8px;color:#174fae;background:#fff;padding:8px 12px;font-weight:600;white-space:nowrap}
+.vh-parity-request{width:min(960px,94vw);max-height:90dvh;overflow:auto;border:1px solid #edf0f4;border-radius:16px;padding:24px;color:#19263d;background:#f6f8fb}
+.vh-parity-request::backdrop{background:rgba(25,38,61,.32)}
+.vh-parity-request>header{display:flex;align-items:center;justify-content:space-between;gap:16px}
+.vh-parity-request h2{font-size:24px;font-weight:700}.vh-parity-request h3{font-size:22px;font-weight:700;margin:16px 0}
+.vh-parity-request-sub{color:#52657d;margin:8px 0 20px}
+.vh-parity-request-grid{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(240px,.8fr);gap:24px}
+.vh-parity-request-grid>section,.vh-parity-request-grid>aside{background:#fff;border:1px solid #edf0f4;border-radius:12px;padding:20px;min-width:0}
+.vh-parity-request-status{color:#52657d;font-size:14px;background:#f3f6fb;padding:8px;border-radius:8px;display:inline-block}
+.vh-parity-request dt{font-size:13px;color:#52657d;margin-top:16px}.vh-parity-request dd{margin:4px 0;font-weight:600}
+.vh-parity-request aside p{font-size:14px;color:#52657d;margin-top:16px}
+.vh-parity-request .vh-queue-actions{margin-top:24px;display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.vh-parity-request .vh-queue-actions>button:first-child{grid-column:1/-1;background:#2467E8;color:#fff}
+@media(max-width:600px){.vh-parity-request{width:100vw;max-height:100dvh;height:100dvh;margin:0;border-radius:0;padding:16px}.vh-parity-request-grid{grid-template-columns:1fr}.vh-parity-request>header{align-items:start}.vh-parity-request .vh-queue-actions{grid-template-columns:1fr}}
+
+.vh-parity-queue-header{padding:0 0 4px;background:transparent;box-shadow:none;border:0}.vh-parity-queue-header h1{margin-top:0}
+@media(max-width:640px){.vh-parity-request{max-width:100vw;width:100vw}}
+/* Scoped metadata is text, not the legacy location badge; header must not shrink over content. */
+.vh-v50-clinic-shell .vh-clinic-main{display:flex;flex-direction:column;height:100dvh;min-height:0}
+.vh-v50-clinic-shell .vh-clinic-topbar{flex:0 0 auto}
+.vh-v50-clinic-shell .vh-clinic-content{height:auto;flex:1 1 auto;min-height:0}
+.vh-v50-clinic-shell .vh-parity-scope span{display:block;min-height:0;padding:0;border:0;border-radius:0;font-size:inherit;font-weight:400}
+@media(max-width:767px){.vh-v50-clinic-shell .vh-clinic-content{padding-bottom:96px}.vh-v50-clinic-shell .vh-clinic-topbar p{max-width:none}}
+.vh-v50-clinic-shell .vh-product-vet button.bg-slate-900:not(:disabled){background:#2467E8;color:#fff}
+.vh-v50-clinic-shell .vh-workspace-action{border-color:#2467E8;color:#174fae;background:#fff}
+
+/* Queue facts keep readable columns when the shell leaves too little table width. */
+@media (min-width:701px) and (max-width:1199px) {
+ :is(.vh-parity-queue-table,.vh-parity-schedule-table,.vh-product-edit-table) { display:block; width:100%; min-width:0; }
+ :is(.vh-parity-queue-table,.vh-parity-schedule-table,.vh-product-edit-table) thead { position:absolute; width:1px; height:1px; padding:0; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; }
+ :is(.vh-parity-queue-table,.vh-parity-schedule-table,.vh-product-edit-table) tbody { display:block; }
+ :is(.vh-parity-queue-table,.vh-parity-schedule-table,.vh-product-edit-table) tbody tr { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:16px; padding:16px; }
+ :is(.vh-parity-queue-table,.vh-parity-schedule-table,.vh-product-edit-table) td { display:block; width:auto; min-width:0; padding:0; overflow-wrap:break-word; }
+ :is(.vh-parity-queue-table,.vh-parity-schedule-table,.vh-product-edit-table) td::before { content:attr(data-label); display:block; margin-bottom:4px; font-size:12px; font-weight:600; color:var(--vh-muted); }
+ :is(.vh-parity-queue-table,.vh-parity-schedule-table,.vh-product-edit-table) td:last-child { grid-column:1/-1; }
+}
+
+@media (min-width:701px) and (max-width:1199px) {
+ .vh-product-edit-table tbody tr { grid-template-columns:repeat(2,minmax(0,1fr)); }
+ .vh-product-edit-table td:nth-child(2) { grid-column:1/-1; }
+ .vh-product-edit-table input:not([type="checkbox"]),.vh-product-edit-table select { width:100%; min-width:0; }
+ .vh-parity-inventory-form { grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px; }
+ .vh-parity-inventory-form>label { min-width:0; }
+ .vh-parity-inventory-form>label:nth-child(2),.vh-parity-inventory-form>button { grid-column:1/-1; }
+}
+
+/* Intrinsic widths also protect enlarged text/CSS zoom, independently of viewport media queries. */
+:is(.vh-parity-queue-table,.vh-parity-schedule-table,.vh-product-edit-table) { min-width:980px; }
+@media(max-width:1199px) {
+ :is(.vh-parity-queue-table,.vh-parity-schedule-table,.vh-product-edit-table) { min-width:0; }
+}
+.vh-parity-inventory-form { display:flex; flex-wrap:wrap; align-items:end; gap:12px; }
+.vh-parity-inventory-form>label { flex:1 1 160px; min-width:0; }
+.vh-parity-inventory-form>label:nth-child(2) { flex:2 1 260px; }
+.vh-parity-inventory-form>button { flex:0 1 auto; min-width:120px; }
+
+/* Native date and time segments must remain visible at tablet and zoom widths. */
+.vh-parity-manual-form { grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr)); }
+.vh-parity-manual-form>label { min-width:0; grid-column:auto; }
+
+/* Keep deep anchors in the working-area scroller, including 200% reflow. */
+.vh-v50-clinic-shell { position:fixed; inset:0; height:100dvh; overflow:clip; }
+
+/* Existing Today summary: scoped facts first, unavailable summaries secondary. */
+.vh-workspace-header h1 { margin:0 0 4px; font-size:24px; line-height:1.25; font-weight:700; }
+.vh-workspace-header p,.vh-workspace-facts dt { color:#52657d; }
+.vh-workspace-header .vh-workspace-updated { margin-top:4px; font-size:13px; }
+.vh-workspace-header .vh-workspace-button { background:#fff; border:1px solid #d0d5dd; color:#174fae; }
+.vh-workspace-card { border:1px solid #edf0f4; border-radius:12px; box-shadow:none; }
+.vh-workspace-card--task { border-top:3px solid #2467e8; }
+.vh-workspace-facts div { background:#f6f8fb; border-radius:8px; }
+.vh-workspace-facts dd { color:#19263d; }
+.vh-workspace-card .vh-workspace-action { border-color:#d0d5dd; background:#fff; color:#174fae; }
+.vh-workspace-card--queue .vh-workspace-action { border-color:#2467e8; background:#2467e8; color:#fff; }
+.vh-workspace-empty,.vh-workspace-feedback { background:#f6f8fb; border-color:#edf0f4; }
+.vh-workspace-button:hover,.vh-workspace-action:hover { filter:brightness(.97); }
+
+/* Daily booking journal: existing authoritative queue and registry, one working-day context. */
+.vh-journal { max-width:1440px; margin:0 auto; padding:24px; color:#172b4d; min-width:0; }
+.vh-journal h1 { font-size:28px; font-weight:700; margin:6px 0; }
+.vh-journal h2 { font-size:20px; font-weight:650; }
+.vh-journal p { overflow-wrap:anywhere; }
+.vh-journal-header,.vh-journal-appointments>header { display:flex; justify-content:space-between; gap:16px; flex-wrap:wrap; align-items:start; }
+.vh-journal-context { color:#52657d; font-size:14px; }
+.vh-journal-header>div { flex:1 1 260px; min-width:0; }
+.vh-journal-header nav { display:flex; gap:12px; flex-wrap:wrap; }
+.vh-journal :is(a,button) { min-height:44px; }
+.vh-journal :is(nav a,.vh-journal-patient) { display:inline-flex; align-items:center; color:#174fae; text-decoration:underline; text-underline-offset:3px; }
+.vh-journal button:not(.vh-parity-decision-button) { white-space:normal; }
+.vh-journal-day { display:flex; align-items:end; gap:8px; flex-wrap:wrap; margin:24px 0; padding:16px 0; border-block:1px solid #e4e9f1; }
+.vh-journal-day label { display:grid; gap:4px; font-size:13px; color:#52657d; min-width:0; }
+.vh-journal-day input { width:180px; max-width:100%; min-height:44px; border:1px solid #ccd5e3; border-radius:8px; padding:8px; color:#172b4d; background:#fff; }
+.vh-journal-day button,.vh-journal-appointments>header button { padding:8px 14px; border:1px solid #ccd5e3; border-radius:8px; background:#fff; color:#174fae; font-weight:600; }
+.vh-journal button:disabled { cursor:not-allowed; opacity:.6; }
+.vh-journal :is(a,button,input):focus-visible { outline:3px solid #2467e8; outline-offset:3px; }
+.vh-journal-day p { align-self:center; font-size:13px; color:#52657d; margin-left:auto; }
+.vh-journal-requests { margin-bottom:32px; }
+.vh-journal-note { margin-top:12px; padding:12px; background:#f1f5fb; border-left:3px solid #2467e8; }
+.vh-journal-note button { color:#174fae; text-decoration:underline; }
+.vh-journal-appointments>header p { color:#52657d; font-size:14px; margin-top:6px; }
+.vh-journal-list { list-style:none; padding:0; margin:16px 0; border:1px solid #e4e9f1; border-radius:12px; overflow:hidden; }
+.vh-journal-list>li { border:0; border-radius:0; box-shadow:none; padding:16px; }
+.vh-journal-list>li+li { border-top:1px solid #e4e9f1; }
+.vh-journal-list dl { margin-top:12px; }
+.vh-journal-list article>a { margin-top:12px; }
+.vh-journal-patient { margin-left:16px; }
+.vh-journal-empty { padding:24px 0; color:#52657d; }
+@media(max-width:600px) { .vh-journal { padding:16px; }.vh-journal h1 { font-size:24px; }.vh-journal-day p { margin:0; width:100%; }.vh-journal-patient { margin-left:0; display:flex!important; }.vh-journal-day input { width:160px; } }
+
+.vh-queue-modal { position:fixed; inset:0; margin:0; width:100%; height:100%; max-width:none; max-height:none; padding:0; border:0; background:transparent; color:inherit; overflow:auto; }.vh-queue-modal::backdrop { background:transparent; }
+
+/* UX-EXPERIENCE-03: keep clinical authorship and shared resources readable on phones. */
+@media (max-width: 1023px) {
+  :root .vh-product-vet.vh-ds-workspace .vh-parity-visit-grid { grid-template-columns: minmax(0, 1fr); }
+}

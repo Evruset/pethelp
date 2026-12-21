@@ -22,3 +22,7 @@ apps/clinic-portal/allure-report/
 .runtime/
 apps/clinic-portal/.env.local
 backend/.storage/
+
+# Local preview builds and disposable database launch state.
+.next-*/
+dev/**/runtime.json

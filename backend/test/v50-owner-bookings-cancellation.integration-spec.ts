@@ -1,3 +1,4 @@
+import {useFreshDisposableRegressionDatabase} from './helpers/disposable-regression-database';
 import { randomUUID } from 'node:crypto';
 import { resetBookingPersistence } from './helpers/booking-test-reset';
 import { OwnerAppointmentsService } from '../src/auth/owner-appointments.service';
@@ -203,8 +204,10 @@ describe('V50 owner bookings and cancellation (real PostgreSQL)', () => {
 });
 
 async function seed(database: DatabaseService) {
+  if(!await useFreshDisposableRegressionDatabase(database)){
   await database.query('TRUNCATE clinic_schema.clinics, pet_schema.pets, identity_schema.users CASCADE');
   await resetBookingPersistence(database);
+  }
   const owner = randomUUID(), foreign = randomUUID(), pet = randomUUID(), foreignPet = randomUUID();
   await database.query('INSERT INTO identity_schema.users (id) VALUES ($1::uuid),($2::uuid)', [owner, foreign]);
   await database.query(`INSERT INTO pet_schema.pets (id,owner_id,name,species) VALUES ($1,$2,'Барсик','DOG'),($3,$4,'Чужой','CAT')`, [pet, owner, foreignPet, foreign]);

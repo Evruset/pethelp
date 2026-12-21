@@ -29,6 +29,7 @@ export type ClinicScheduleSlot = {
   lastFreshnessSync: string | null;
   stale: boolean;
   version: number;
+  clinicalAppointments?: Array<{appointmentId:string;assignedDoctor:string|null;appointmentState:string;visitState:string;documentState:string}>;
   bookingHold: {
     id: string;
     state: string;

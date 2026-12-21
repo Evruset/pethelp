@@ -14,7 +14,7 @@ const jwtSecret = process.env.VETHELP_CLINIC_JWT_SECRET ?? 'clinic-e2e-secret-at
 const rolloutEnabled = process.env.VETHELP_CLINIC_APPOINTMENTS_REGISTRY === 'true';
 
 type Mode = 'normal' | 'bp11' | 'nullable' | 'unknown' | 'not-found' | 'forbidden' | 'error' | 'malformed'
-  | 'impossible-date' | 'wrong-clinic' | 'wrong-location' | 'wrong-appointment' | 'actions' | 'delayed' | 'operations';
+  | 'impossible-date' | 'wrong-clinic' | 'wrong-location' | 'wrong-appointment' | 'actions' | 'delayed' | 'operations' | 'unauthorized';
 
 let server: Server;
 let mode: Mode = 'normal';
@@ -54,6 +54,7 @@ test.beforeAll(async () => {
         await new Promise<void>((resolve) => { releaseDelayed = resolve; });
       }
       if (mode === 'not-found') return json(response, 404, { code: 'CLINIC_SCOPE_MISMATCH', appointmentId: 'private' });
+      if(mode==='unauthorized')return json(response,401,{code:'SESSION_LOST'});
       if (mode === 'forbidden') return json(response, 403, { code: 'CLINIC_SCOPE_MISMATCH', locationId: 'private' });
       if (mode === 'error') return json(response, 500, { code: 'PRIVATE_SQL_DETAIL', stack: 'private stack' });
       if (mode === 'malformed') return json(response, 200, { clinicId, locationId, appointment: null });
@@ -223,6 +224,14 @@ test.describe('enabled appointment detail', () => {
     await expect(page.getByText(new RegExp(`${appointmentId}|${clinicId}|${locationId}|COMPLETED|private diagnosis|ownerPhone|payment|CANCEL`))).toHaveCount(0);
     await expect(page.getByRole('button', { name: /отменить|подтвердить|оплатить/i })).toHaveCount(0);
   });
+
+  test('validated journal day survives detail and arbitrary return URLs are ignored',async({page})=>{
+    await page.goto(`${route()}?day=2026-10-14&returnTo=https://example.test/foreign`);
+    await expect(page.getByRole('link',{name:'← Вернуться к записям',exact:true})).toHaveAttribute('href',`/clinics/${clinicId}/locations/${locationId}/appointments?day=2026-10-14`);
+    await page.goto(`${route()}?day=2026-02-30`);
+    await expect(page.getByRole('link',{name:'← Вернуться к записям',exact:true})).toHaveAttribute('href',`/clinics/${clinicId}/locations/${locationId}/appointments`);
+  });
+  test('401 refresh purges previously valid protected detail',async({page})=>{await open(page);await expect(page.getByText('Барни',{exact:true})).toBeVisible();mode='unauthorized';await page.getByRole('button',{name:'Обновить запись',exact:true}).click();await expect(page.getByRole('heading',{name:'Запись недоступна или не найдена',exact:true})).toBeVisible();await expect(page.getByText('Барни',{exact:true})).toHaveCount(0);});
 
   test('back navigation returns to registry', async ({ page }) => {
     await open(page);

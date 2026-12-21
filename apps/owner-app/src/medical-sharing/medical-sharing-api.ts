@@ -4,7 +4,7 @@ export type ResourceRef = Readonly<{type:'RESULT'|'AMENDMENT'|'DOCUMENT';id:stri
 export type ResourceDetail = ResourceRef & Readonly<{label:string;createdAt:string}>;
 export type MedicalShare = Readonly<{id:string;appointmentId:string;petId:string;clinicId:string;locationId:string;status:'ACTIVE'|'REVOKED';version:number;createdAt:string;revokedAt:string|null;resources:ResourceRef[]}>;
 export type SharingContext = Readonly<{appointmentId:string;petId:string;clinicId:string;locationId:string;eligible:boolean;resources:ResourceRef[];resourcesTruncated:boolean;shares:MedicalShare[];clinic:{displayName:string;locationAddress:string};pet:{displayName:string};appointment:{startsAt:string;endsAt:string;timezone:string};resourceDetails:ResourceDetail[]}>;
-export type OwnerAppointment = Readonly<{holdId:string;appointmentId:string|null;state:string;startsAt:string;endsAt:string;clinic:{id:string;name:string;address:string};pet:{id:string;name:string;species:string}}>;
+export type OwnerAppointment = Readonly<{timezone?:string;holdId:string;appointmentId:string|null;state:string;startsAt:string;endsAt:string;clinic:{id:string;name:string;address:string};pet:{id:string;name:string;species:string}}>;
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const invalid=()=>new Error('INVALID_MEDICAL_SHARING_RESPONSE');
 const record=(value:unknown):value is Record<string,unknown>=>Boolean(value)&&typeof value==='object'&&!Array.isArray(value);
@@ -46,7 +46,8 @@ export function parseAppointments(raw:unknown):OwnerAppointment[]{
   if(!Array.isArray(raw))throw invalid();
   return raw.map(value=>{
     if(!record(value)||!id(value.holdId)||!(value.appointmentId===null||id(value.appointmentId))||!text(value.state)||!date(value.startsAt)||!date(value.endsAt)||!record(value.clinic)||!id(value.clinic.id)||!text(value.clinic.name)||!text(value.clinic.address)||!record(value.pet)||!id(value.pet.id)||!text(value.pet.name)||!text(value.pet.species))throw invalid();
-    return {holdId:value.holdId,appointmentId:value.appointmentId as string|null,state:value.state,startsAt:value.startsAt,endsAt:value.endsAt,clinic:{id:value.clinic.id,name:value.clinic.name,address:value.clinic.address},pet:{id:value.pet.id,name:value.pet.name,species:value.pet.species}};
+    if(value.timezone!==undefined){if(typeof value.timezone!=='string')throw invalid();try{new Intl.DateTimeFormat('en',{timeZone:value.timezone}).format(0);}catch{throw invalid();}}
+    return {...(typeof value.timezone==='string'?{timezone:value.timezone}:{}),holdId:value.holdId,appointmentId:value.appointmentId as string|null,state:value.state,startsAt:value.startsAt,endsAt:value.endsAt,clinic:{id:value.clinic.id,name:value.clinic.name,address:value.clinic.address},pet:{id:value.pet.id,name:value.pet.name,species:value.pet.species}};
   });
 }
 export function createMedicalSharingApi(client:ApiClient=apiClient){

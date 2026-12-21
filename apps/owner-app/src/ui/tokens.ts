@@ -1,6 +1,9 @@
+import {designTokens as d} from './owner-theme';
+export {designTokens} from './owner-theme';
+// Compatibility adapter; aliases map to the single active contract, never a second palette.
 export const uiTokens = Object.freeze({
-  spacing: Object.freeze({ xs: 6, sm: 8, md: 12, lg: 16, xl: 20 }),
-  radius: Object.freeze({ control: 12, card: 16 }),
-  typography: Object.freeze({ heading: Object.freeze({ fontSize: 24, fontWeight: '700' as const }), action: Object.freeze({ fontWeight: '600' as const }) }),
-  color: Object.freeze({ primary: '#126b5b', disabled: '#bcc4cc', border: '#7b8794', subtleBorder: '#dce5e2', canvas:'#f4f8f7', ink:'#182e28', muted:'#52655e', soft:'#e7f2ee', critical: '#a61b1b', onPrimary: '#ffffff' }),
+ spacing:Object.freeze({xs:d.space.tight,sm:d.space.tight,md:d.space.component,lg:d.space.component,xl:d.space.section}),
+ radius:Object.freeze({control:d.radius.control,card:d.radius.card}),
+ typography:Object.freeze({heading:Object.freeze({fontSize:d.type.section.size,lineHeight:d.type.section.line,fontWeight:'700' as const}),action:Object.freeze({fontSize:d.type.label.size,lineHeight:d.type.label.line,fontWeight:d.type.label.weight})}),
+ color:Object.freeze({primary:d.color.primary,disabled:d.color.disabled,border:d.color.controlBorder,subtleBorder:d.color.border,canvas:d.color.surface,ink:d.color.ink,muted:d.color.muted,soft:d.color.selected,critical:d.color.error,onPrimary:d.color.onPrimary})
 });

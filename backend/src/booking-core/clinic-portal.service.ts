@@ -1,3 +1,4 @@
+import { clinicalWorkflowConfigured } from './clinical-workflow.service';
 import { HttpStatus, Injectable } from '@nestjs/common';
 import type { PoolClient } from 'pg';
 import { JwtPayload } from '../auth/auth.types';
@@ -91,8 +92,9 @@ export class ClinicPortalService {
       const locked = await client.query<{
         id: string;
         slot_id: string;
-        owner_id: string;
-        pet_id: string;
+        owner_id: string|null;
+        pet_id: string|null;
+        subject_kind: 'OWNER'|'GUEST';
         state: string;
         version: number;
         clinic_location_id: string;
@@ -103,7 +105,7 @@ export class ClinicPortalService {
         clinical_summary: string | null;
       }>(`
         SELECT
-          h.id, h.slot_id, h.owner_id, h.pet_id, h.state, h.version,
+          h.id, h.slot_id, h.owner_id, h.pet_id, h.subject_kind, h.state, h.version,
           h.clinical_summary, a.clinic_location_id, location.clinic_id,
           a.id AS appointment_id, a.status AS appointment_status,
           a.lifecycle_state AS appointment_lifecycle_state
@@ -121,6 +123,10 @@ export class ClinicPortalService {
         hold.clinic_id,
         hold.clinic_location_id,
       );
+      const target=(await client.query(`SELECT 1 FROM clinical_schema.appointment_assignments WHERE appointment_id=$1
+        UNION ALL SELECT 1 FROM clinical_schema.visits WHERE appointment_id=$1 AND policy_revision='CLINICAL_WORKFLOW_01' LIMIT 1`,[hold.appointment_id])).rows[0];
+      if(target||clinicalWorkflowConfigured())throw new DomainException(409,'EXPLICIT_CLINICAL_WORKFLOW_REQUIRED','Use explicit start and versioned clinical completion');
+      if(hold.subject_kind==='GUEST')throw new DomainException(409,'GUEST_ACTION_UNSUPPORTED','Guest clinical records require a verified patient entitlement');
 
       const existingVisit = async () => (await client.query<{ id: string; completed_at: Date }>(`
         SELECT id, completed_at

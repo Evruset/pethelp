@@ -51,12 +51,18 @@ export default async function ClinicSchedulePage({ params }: PageProps) {
     return <ServiceUnavailable />;
   }
 
-  const from = new Date().toISOString();
-  const to = new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString();
+  // The location's time zone arrives with the schedule. Cover today's entire
+  // branch-local date, including slots that started before this request.
+  const now = Date.now();
+  const dayWithOffsetChange = 26 * 60 * 60 * 1000;
+  const initialRequestRange = {
+    from: new Date(now - dayWithOffsetChange).toISOString(),
+    to: new Date(now + dayWithOffsetChange).toISOString(),
+  };
   try {
-    const schedule = await getClinicSchedule(session, clinicId, locationId, from, to);
+    const schedule = await getClinicSchedule(session, clinicId, locationId, initialRequestRange.from, initialRequestRange.to);
     // Scheduling access does not confer clinical authority. Complete visits only in the veterinarian workspace.
-    return <ClinicScheduleClient clinicId={clinicId} locationId={locationId} initialSchedule={schedule} canCompleteAppointments={false} />;
+    return <ClinicScheduleClient key={JSON.stringify([clinicId, locationId])} clinicId={clinicId} locationId={locationId} initialSchedule={schedule} initialRequestRange={initialRequestRange} canCompleteAppointments={false} />;
   } catch (error) {
     if (error instanceof ClinicScheduleBackendError && error.status === 403) {
       return <AccessDenied />;

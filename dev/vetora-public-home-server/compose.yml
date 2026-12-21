@@ -1,0 +1,37 @@
+services:
+  postgres:
+    environment:
+      POSTGRES_DB: vetora_home_server_f8e9794d6f287132
+      POSTGRES_USER: vetora_home_test
+      POSTGRES_PASSWORD: local-vetora-only
+    ports: !override
+      - "127.0.0.1:55518:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U vetora_home_test -d vetora_home_server_f8e9794d6f287132"]
+  backend:
+    command: sh -c "npm ci --ignore-scripts && npm run migrate:up && npm run start:dev"
+    depends_on: !override
+      postgres:
+        condition: service_healthy
+    ports: !override
+      - "127.0.0.1:3368:3000"
+    environment:
+      NODE_ENV: test
+      DATABASE_URL: postgres://vetora_home_test:local-vetora-only@postgres:5432/vetora_home_server_f8e9794d6f287132
+      MVP_SCOPE_PROFILE: PILOT_V1
+      WORKERS_ENABLED: "false"
+      HOLD_EXPIRATION_ENABLED: "false"
+      AUTH_DEV_OTP_CODE: "246810"
+      AUTH_OTP_STUB_OUTCOME: ACCEPTED
+      JWT_SECRET: isolated-vetora-home-jwt-20261109xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+      JWT_ISSUER: vethelp
+      JWT_AUDIENCE: vethelp
+      AUTH_OTP_PEPPER: isolated-vetora-home-otp-20261109xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
+      AUTH_OTP_ANTI_FRAUD_PEPPER: isolated-vetora-home-anti-fraud-20261109xxxxxxxxxxxxxxxxxxxxxxxx
+      OWNER_PET_IDEMPOTENCY_HMAC_KEY: isolated-vetora-home-pet-key-20261109xxxxxxxxxxxxxxxxxxxxxxxxxxx
+      WORKER_SERVICE_TOKEN: isolated-vetora-home-worker-20261109xxxxxxxxxxxxxxxxxxxxxxxxxxxx
+      VETORA_HOME_SERVER_TEST_MARKER: VETORA_HOME_SERVER_ISOLATED_V1
+      VETHELP_CLINIC_APPOINTMENTS_REGISTRY: "true"
+      FEATURE_MIS_INTEGRATION: "false"
+      FEATURE_ONLINE_PAYMENTS: "false"
+      FEATURE_EMERGENCY_OPS: "false"

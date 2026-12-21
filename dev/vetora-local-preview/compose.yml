@@ -1,0 +1,33 @@
+services:
+  postgres:
+    restart: unless-stopped
+    ports: !reset []
+  backend:
+    restart: unless-stopped
+    ports: !override
+      - "127.0.0.1:3379:3000"
+    depends_on: !override
+      postgres:
+        condition: service_healthy
+    command: >-
+      sh -c "npm ci --ignore-scripts &&
+      npx --no-install node-pg-migrate up --migrations-dir migrations/node-pg
+      --migrations-schema public --migrations-table schema_migrations --single-transaction &&
+      node -r ts-node/register/transpile-only src/main.ts"
+    volumes: !override
+      - ./:/workspace:ro
+      - vethelp-backend-node-modules:/workspace/backend/node_modules
+    environment:
+      NODE_ENV: development
+      DATABASE_URL: postgres://vethelp:vethelp@postgres:5432/vetora_preview_live
+      MVP_SCOPE_PROFILE: PILOT_V1
+      WORKERS_ENABLED: "false"
+      HOLD_EXPIRATION_ENABLED: "false"
+      CLINIC_V50_WORKSPACE_HOME: "true"
+      VETHELP_CLINIC_PATIENTS_REGISTRY: "true"
+      VETHELP_CLINIC_APPOINTMENTS_REGISTRY: "true"
+      VETHELP_CLINIC_PATIENT_VISIBILITY_POLICY_VERSION: registry-test-v1
+      VETHELP_CLINIC_PATIENT_VISIBILITY_DAYS: "365"
+      FEATURE_EMERGENCY_OPS: "false"
+      FEATURE_MIS_INTEGRATION: "false"
+      FEATURE_ONLINE_PAYMENTS: "false"

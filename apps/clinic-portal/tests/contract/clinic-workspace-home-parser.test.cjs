@@ -94,3 +94,9 @@ test('rejects payloads above 8 KiB', () => {
   value.padding = 'я'.repeat(5000);
   assert.throws(() => parse(value), (error) => error.kind === 'oversized');
 });
+
+test('accepts optional exact-scoped display metadata and preserves old DTO compatibility',()=>{
+ const value=reception();value.context={clinicName:'Clinic',locationAddress:'Address',locationPhone:null,timezone:'Europe/Moscow'};
+ assert.deepEqual(parse(value).context,value.context);assert.equal(parse(reception()).context,undefined);
+ for(const bad of [{...value.context,clinicName:''},{...value.context,timezone:'bad-zone'},{...value.context,patient:'private'},{...value.context,locationPhone:42}])assert.throws(()=>parse({...value,context:bad}),/INVALID_WORKSPACE_HOME_RESPONSE/);
+});

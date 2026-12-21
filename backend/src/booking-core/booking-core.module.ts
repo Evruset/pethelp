@@ -1,3 +1,11 @@
+import {DocumentRestrictionController} from './document-restriction.controller';
+import {DocumentRestrictionService} from './document-restriction.service';
+import {ClinicalIncidentService} from './clinical-incident.service';
+import {ClinicalIncidentController} from './clinical-incident.controller';
+import { ClinicalWorkflowController, ClinicalWorkflowTasksController } from './clinical-workflow.controller';
+import { ClinicalWorkflowService } from './clinical-workflow.service';
+import { GuestBookingController } from '../guest-booking/guest-booking.controller';
+import { GuestBookingService } from '../guest-booking/guest-booking.service';
 import { Module as NestModule } from '@nestjs/common';
 import { AuthModule } from '../auth/auth.module';
 import { RateLimitModule } from '../platform/rate-limit/rate-limit.module';
@@ -49,8 +57,8 @@ import { OwnerAppointmentMedicalSharingController, ClinicAppointmentMedicalShari
 
 @NestModule({
   imports: [AuthModule, RateLimitModule],
-  controllers: [OwnerAppointmentMedicalSharingController, ClinicAppointmentMedicalSharingController, ClinicalResultController, BookingController, OwnerBookingCancellationController, AppointmentLifecycleController, ClinicPortalController, ClinicAppointmentsRegistryController, ClinicPatientsRegistryController, ClinicPatientDetailController, ClinicPatientLocalAliasController, ClinicPatientAdministrativeReferenceController, ClinicQualityController, ClinicQueueController, ClinicScheduleController, ClinicWorkspaceHomeController, OwnerAlternativeSnapshotController, BookingEventReplayController, VeterinarianVisitReadController],
-  providers: [AppointmentMedicalSharingService, ClinicalResultService, BookingRepository, BookingPolicyResolver, AppointmentLifecycleService, BookingService, BookingHoldCreationService, BookingHoldReadService, BookingSecurityService, ClinicEmployeeAccessService, ClinicAppointmentsRegistryService, ClinicPatientsRegistryService, ClinicPatientDetailService, ClinicPatientLocalAliasService, ClinicPatientAdministrativeReferenceService, ClinicPatientAssociationLifecycleService, ClinicPortalService, ClinicQualityService, ClinicQueueService, ClinicScheduleService, ClinicWorkspaceHomeService, ClinicSlaMonitorWorker, AlternativeSlotService, AlternativeSlotExpirationWorker, OwnerAlternativeSnapshotService, OwnerAlternativeAcceptanceService, BookingEventReplayService, VeterinarianVisitReadService],
+  controllers: [DocumentRestrictionController,ClinicalIncidentController,ClinicalWorkflowController,ClinicalWorkflowTasksController,GuestBookingController,OwnerAppointmentMedicalSharingController, ClinicAppointmentMedicalSharingController, ClinicalResultController, BookingController, OwnerBookingCancellationController, AppointmentLifecycleController, ClinicPortalController, ClinicAppointmentsRegistryController, ClinicPatientsRegistryController, ClinicPatientDetailController, ClinicPatientLocalAliasController, ClinicPatientAdministrativeReferenceController, ClinicQualityController, ClinicQueueController, ClinicScheduleController, ClinicWorkspaceHomeController, OwnerAlternativeSnapshotController, BookingEventReplayController, VeterinarianVisitReadController],
+  providers: [DocumentRestrictionService,ClinicalIncidentService,ClinicalWorkflowService,GuestBookingService,AppointmentMedicalSharingService, ClinicalResultService, BookingRepository, BookingPolicyResolver, AppointmentLifecycleService, BookingService, BookingHoldCreationService, BookingHoldReadService, BookingSecurityService, ClinicEmployeeAccessService, ClinicAppointmentsRegistryService, ClinicPatientsRegistryService, ClinicPatientDetailService, ClinicPatientLocalAliasService, ClinicPatientAdministrativeReferenceService, ClinicPatientAssociationLifecycleService, ClinicPortalService, ClinicQualityService, ClinicQueueService, ClinicScheduleService, ClinicWorkspaceHomeService, ClinicSlaMonitorWorker, AlternativeSlotService, AlternativeSlotExpirationWorker, OwnerAlternativeSnapshotService, OwnerAlternativeAcceptanceService, BookingEventReplayService, VeterinarianVisitReadService],
   exports: [BookingService, ClinicPortalService, AlternativeSlotService, ClinicQueueService, ClinicQualityService, ClinicScheduleService, OwnerAlternativeSnapshotService, BookingEventReplayService, ClinicPatientAssociationLifecycleService],
 })
 export class BookingCoreModule {}

@@ -1,0 +1,26 @@
+{
+  "portraits": {
+    "women": [
+      "bdfbd5d004dd32000bf2edc1.jpg",
+      "6da7657695470af4dea8dba5.jpg",
+      "10d4fd83396ae857ad4ca9d5.jpg",
+      "30a43980467ff2be6c914644.jpg"
+    ],
+    "men": [
+      "2f3d20555ae123b4f4d2986d.jpg",
+      "17bb2c8d5ed5809cfbc156b2.jpg",
+      "b839364caa1721d5d54aa750.jpg",
+      "d06a3520c8512625d39e50c4.jpg"
+    ]
+  },
+  "clinicPhotos": [
+    "e94c6746d733e8b3043a9d0f.jpg",
+    "d6f3ca9a9bc77920323156e4.jpg",
+    "78526fe7f65afb1bf41b91ea.jpg",
+    "b479c5e2e0cc1c8312adf4b6.jpg",
+    "c51353222c3979610fc043f7.jpg",
+    "78605abaf15705f67a088c46.jpg",
+    "bfa3bb6664d55724be7d5078.jpg",
+    "3a125c85543c24b23a41f2e0.jpg"
+  ]
+}

@@ -3166,6 +3166,1147 @@
         ]
       }
     },
+    "/v1/clinic/{clinicId}/locations/{locationId}/visits/{visitId}/clinical-incidents": {
+      "get": {
+        "operationId": "metadata",
+        "parameters": [
+          {
+            "name": "clinicId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "locationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "visitId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Scoped incident metadata without clinical content",
+        "tags": [
+          "Isolated clinical incident containment"
+        ]
+      },
+      "post": {
+        "operationId": "command",
+        "parameters": [
+          {
+            "name": "clinicId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "locationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "visitId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Correlation-ID",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "action",
+                  "expectedGeneration",
+                  "reasonCode"
+                ],
+                "properties": {
+                  "action": {
+                    "type": "string",
+                    "enum": [
+                      "REPORT",
+                      "REPORT_AND_RESTRICT",
+                      "RESTRICT"
+                    ]
+                  },
+                  "expectedGeneration": {
+                    "type": "integer",
+                    "minimum": 0
+                  },
+                  "reasonCode": {
+                    "type": "string",
+                    "enum": [
+                      "SUSPECTED_PATIENT_MISMATCH"
+                    ]
+                  },
+                  "incidentId": {
+                    "type": "string",
+                    "format": "uuid"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Synthetic report or explicit restriction; no release or correction",
+        "tags": [
+          "Isolated clinical incident containment"
+        ]
+      }
+    },
+    "/v1/clinic/{clinicId}/locations/{locationId}/appointments/{appointmentId}/clinical-workflow": {
+      "get": {
+        "operationId": "ClinicalWorkflow_overview",
+        "parameters": [
+          {
+            "name": "clinicId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "locationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "appointmentId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "serverNow": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "scheduledEnd": {
+                      "type": "string",
+                      "format": "date-time"
+                    },
+                    "appointmentVersion": {
+                      "type": "integer"
+                    },
+                    "unpublishedAgeSeconds": {
+                      "type": "integer",
+                      "nullable": true
+                    },
+                    "escalatedAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "nullable": true
+                    },
+                    "appointmentId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "petId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "nullable": true
+                    },
+                    "bookingState": {
+                      "type": "string"
+                    },
+                    "appointmentState": {
+                      "type": "string"
+                    },
+                    "visitState": {
+                      "type": "string",
+                      "enum": [
+                        "NOT_STARTED",
+                        "IN_PROGRESS",
+                        "COMPLETED",
+                        "INCOMPLETE"
+                      ]
+                    },
+                    "documentState": {
+                      "type": "string",
+                      "enum": [
+                        "NOT_CREATED",
+                        "DRAFT",
+                        "PUBLISHED"
+                      ]
+                    },
+                    "visitId": {
+                      "type": "string",
+                      "format": "uuid",
+                      "nullable": true
+                    },
+                    "visitVersion": {
+                      "type": "integer",
+                      "nullable": true
+                    },
+                    "assignmentGeneration": {
+                      "type": "integer"
+                    },
+                    "assignedDoctor": {
+                      "type": "string",
+                      "nullable": true
+                    },
+                    "assignmentWarning": {
+                      "type": "boolean"
+                    },
+                    "startedAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "nullable": true
+                    },
+                    "endedAt": {
+                      "type": "string",
+                      "format": "date-time",
+                      "nullable": true
+                    },
+                    "doctors": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "linkId": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "displayName": {
+                            "type": "string"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Concealed unavailable scope or disabled workflow"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Scoped operational lifecycle metadata; no draft text",
+        "tags": [
+          "Isolated clinical workflow"
+        ]
+      },
+      "post": {
+        "operationId": "ClinicalWorkflow_command",
+        "parameters": [
+          {
+            "name": "clinicId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "locationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "appointmentId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Correlation-ID",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "description": "Assignment generation (zero for first assignment); visit version for complete/incomplete",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "action",
+                      "linkId",
+                      "reason"
+                    ],
+                    "properties": {
+                      "action": {
+                        "type": "string",
+                        "enum": [
+                          "assign"
+                        ]
+                      },
+                      "linkId": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "reason": {
+                        "type": "string",
+                        "minLength": 3,
+                        "maxLength": 500
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "action",
+                      "petId"
+                    ],
+                    "properties": {
+                      "action": {
+                        "type": "string",
+                        "enum": [
+                          "attest"
+                        ]
+                      },
+                      "petId": {
+                        "type": "string",
+                        "format": "uuid"
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "action",
+                      "patientProof"
+                    ],
+                    "properties": {
+                      "action": {
+                        "type": "string",
+                        "enum": [
+                          "start"
+                        ]
+                      },
+                      "patientProof": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "petId",
+                          "attestationId",
+                          "assignmentGeneration"
+                        ],
+                        "properties": {
+                          "petId": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "attestationId": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "assignmentGeneration": {
+                            "type": "integer",
+                            "minimum": 1
+                          }
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "action",
+                      "patientProof"
+                    ],
+                    "properties": {
+                      "action": {
+                        "type": "string",
+                        "enum": [
+                          "complete"
+                        ]
+                      },
+                      "patientProof": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "petId",
+                          "attestationId",
+                          "assignmentGeneration"
+                        ],
+                        "properties": {
+                          "petId": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "attestationId": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "assignmentGeneration": {
+                            "type": "integer",
+                            "minimum": 1
+                          }
+                        }
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "action",
+                      "patientProof",
+                      "incompleteReason"
+                    ],
+                    "properties": {
+                      "action": {
+                        "type": "string",
+                        "enum": [
+                          "incomplete"
+                        ]
+                      },
+                      "patientProof": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "petId",
+                          "attestationId",
+                          "assignmentGeneration"
+                        ],
+                        "properties": {
+                          "petId": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "attestationId": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "assignmentGeneration": {
+                            "type": "integer",
+                            "minimum": 1
+                          }
+                        }
+                      },
+                      "incompleteReason": {
+                        "type": "string",
+                        "enum": [
+                          "OWNER_LEFT_EARLY",
+                          "CONSULTATION_INTERRUPTED",
+                          "EXAMINATION_NOT_POSSIBLE"
+                        ]
+                      },
+                      "explanation": {
+                        "type": "string",
+                        "minLength": 3,
+                        "maxLength": 500
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "action",
+                      "patientProof",
+                      "incompleteReason",
+                      "explanation"
+                    ],
+                    "properties": {
+                      "action": {
+                        "type": "string",
+                        "enum": [
+                          "incomplete"
+                        ]
+                      },
+                      "patientProof": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": [
+                          "petId",
+                          "attestationId",
+                          "assignmentGeneration"
+                        ],
+                        "properties": {
+                          "petId": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "attestationId": {
+                            "type": "string",
+                            "format": "uuid"
+                          },
+                          "assignmentGeneration": {
+                            "type": "integer",
+                            "minimum": 1
+                          }
+                        }
+                      },
+                      "incompleteReason": {
+                        "type": "string",
+                        "enum": [
+                          "OTHER_CLINICAL_INCOMPLETE"
+                        ]
+                      },
+                      "explanation": {
+                        "type": "string",
+                        "minLength": 3,
+                        "maxLength": 500
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "action",
+                      "kind",
+                      "linkId",
+                      "reason"
+                    ],
+                    "properties": {
+                      "action": {
+                        "type": "string",
+                        "enum": [
+                          "transfer"
+                        ]
+                      },
+                      "kind": {
+                        "type": "string",
+                        "enum": [
+                          "HANDOFF",
+                          "DOCUMENT_DELEGATION"
+                        ]
+                      },
+                      "linkId": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "reason": {
+                        "type": "string",
+                        "minLength": 3,
+                        "maxLength": 500
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "action",
+                      "transferId",
+                      "petId"
+                    ],
+                    "properties": {
+                      "action": {
+                        "type": "string",
+                        "enum": [
+                          "accept"
+                        ]
+                      },
+                      "transferId": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "petId": {
+                        "type": "string",
+                        "format": "uuid"
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "action",
+                      "reason"
+                    ],
+                    "properties": {
+                      "action": {
+                        "type": "string",
+                        "enum": [
+                          "escalate"
+                        ]
+                      },
+                      "reason": {
+                        "type": "string",
+                        "minLength": 3,
+                        "maxLength": 500
+                      }
+                    }
+                  },
+                  {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": [
+                      "action",
+                      "transferId",
+                      "reason"
+                    ],
+                    "properties": {
+                      "action": {
+                        "type": "string",
+                        "enum": [
+                          "cancel-transfer"
+                        ]
+                      },
+                      "transferId": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "reason": {
+                        "type": "string",
+                        "minLength": 3,
+                        "maxLength": 500
+                      }
+                    }
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Authoritative command response; replays retain original outcome after current authority checks",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "appointmentId",
+                        "userId",
+                        "assignmentGeneration"
+                      ],
+                      "properties": {
+                        "appointmentId": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "userId": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "assignmentGeneration": {
+                          "type": "integer",
+                          "minimum": 1
+                        }
+                      }
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "petId",
+                        "attestationId",
+                        "assignmentGeneration",
+                        "expiresAt"
+                      ],
+                      "properties": {
+                        "petId": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "attestationId": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "assignmentGeneration": {
+                          "type": "integer",
+                          "minimum": 1
+                        },
+                        "expiresAt": {
+                          "type": "string",
+                          "format": "date-time"
+                        }
+                      }
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "visitId",
+                        "appointmentId",
+                        "status",
+                        "version",
+                        "startedAt",
+                        "endedAt"
+                      ],
+                      "properties": {
+                        "visitId": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "appointmentId": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "IN_PROGRESS",
+                            "COMPLETED",
+                            "INCOMPLETE"
+                          ]
+                        },
+                        "version": {
+                          "type": "integer",
+                          "minimum": 1
+                        },
+                        "startedAt": {
+                          "type": "string",
+                          "format": "date-time",
+                          "nullable": true
+                        },
+                        "endedAt": {
+                          "type": "string",
+                          "format": "date-time",
+                          "nullable": true
+                        }
+                      }
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "transferId",
+                        "kind",
+                        "state"
+                      ],
+                      "properties": {
+                        "transferId": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "kind": {
+                          "type": "string",
+                          "enum": [
+                            "HANDOFF",
+                            "DOCUMENT_DELEGATION"
+                          ]
+                        },
+                        "state": {
+                          "type": "string",
+                          "enum": [
+                            "PENDING"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "transferId",
+                        "state",
+                        "assignmentGeneration"
+                      ],
+                      "properties": {
+                        "transferId": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "state": {
+                          "type": "string",
+                          "enum": [
+                            "ACCEPTED"
+                          ]
+                        },
+                        "assignmentGeneration": {
+                          "type": "integer",
+                          "minimum": 1
+                        }
+                      }
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "transferId",
+                        "state"
+                      ],
+                      "properties": {
+                        "transferId": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "state": {
+                          "type": "string",
+                          "enum": [
+                            "CANCELLED"
+                          ]
+                        }
+                      }
+                    },
+                    {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "escalationId",
+                        "escalatedAt"
+                      ],
+                      "properties": {
+                        "escalationId": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "escalatedAt": {
+                          "type": "string",
+                          "format": "date-time"
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Strict command, UUID, reason or version validation failed"
+          },
+          "403": {
+            "description": "Role or active membership denied"
+          },
+          "404": {
+            "description": "Concealed unavailable scope, identity or patient"
+          },
+          "409": {
+            "description": "State/version/idempotency/shift/admission conflict"
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Versioned isolated synthetic clinical command; completion never publishes",
+        "tags": [
+          "Isolated clinical workflow"
+        ]
+      }
+    },
+    "/v1/clinic/{clinicId}/locations/{locationId}/clinical-tasks": {
+      "get": {
+        "operationId": "ClinicalWorkflow_pendingTasks",
+        "parameters": [
+          {
+            "name": "clinicId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "locationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "transferId": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "appointmentId": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "kind": {
+                        "type": "string",
+                        "enum": [
+                          "HANDOFF",
+                          "DOCUMENT_DELEGATION",
+                          "UNASSIGNED",
+                          "UNPUBLISHED"
+                        ]
+                      },
+                      "assignmentGeneration": {
+                        "type": "integer"
+                      },
+                      "petId": {
+                        "type": "string",
+                        "format": "uuid"
+                      },
+                      "patientName": {
+                        "type": "string"
+                      },
+                      "responsibleDoctor": {
+                        "type": "string",
+                        "nullable": true
+                      },
+                      "scheduledStart": {
+                        "type": "string",
+                        "format": "date-time"
+                      },
+                      "visitState": {
+                        "type": "string",
+                        "nullable": true
+                      },
+                      "ageSeconds": {
+                        "type": "integer",
+                        "nullable": true
+                      },
+                      "escalated": {
+                        "type": "boolean"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Role-scoped transfer inbox or unassigned/unpublished oversight metadata; no clinical draft text",
+        "tags": [
+          "Isolated clinical workflow"
+        ]
+      }
+    },
+    "/v1/guest/booking-contexts": {
+      "post": {
+        "operationId": "bootstrap",
+        "parameters": [],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GuestContextDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Guest booking"
+        ]
+      }
+    },
+    "/v1/guest/booking-holds": {
+      "post": {
+        "operationId": "GuestBooking_create",
+        "parameters": [
+          {
+            "name": "x-guest-receipt",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "idempotency-key",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "x-correlation-id",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GuestCreateDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Guest booking"
+        ]
+      }
+    },
+    "/v1/guest/booking-status": {
+      "get": {
+        "operationId": "GuestBooking_read",
+        "parameters": [
+          {
+            "name": "x-guest-receipt",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Guest booking"
+        ]
+      }
+    },
+    "/v1/guest/receipt/revoke": {
+      "post": {
+        "operationId": "revoke",
+        "parameters": [
+          {
+            "name": "x-guest-receipt",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Guest booking"
+        ]
+      }
+    },
     "/v1/owner/appointments/{appointmentId}/medical-shares": {
       "get": {
         "operationId": "MedicalShare_ownerContext",
@@ -4437,6 +5578,15 @@
         "operationId": "ClinicalResult_readCurrent",
         "parameters": [
           {
+            "name": "X-Patient-Proof",
+            "in": "header",
+            "description": "Required for CLINICAL_WORKFLOW_01 writes: JSON petId, attestationId and assignmentGeneration from explicit patient verification",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "name": "visitId",
             "required": true,
             "in": "path",
@@ -4642,6 +5792,14 @@
             }
           },
           {
+            "name": "x-patient-proof",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "name": "X-Correlation-ID",
             "in": "header",
             "required": true,
@@ -4824,6 +5982,15 @@
         "operationId": "ClinicalResult_read",
         "parameters": [
           {
+            "name": "X-Patient-Proof",
+            "in": "header",
+            "description": "Required for CLINICAL_WORKFLOW_01 writes: JSON petId, attestationId and assignmentGeneration from explicit patient verification",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "name": "visitId",
             "required": true,
             "in": "path",
@@ -4972,6 +6139,14 @@
             "name": "resultId",
             "required": true,
             "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "x-patient-proof",
+            "required": true,
+            "in": "header",
             "schema": {
               "type": "string"
             }
@@ -5175,6 +6350,14 @@
             }
           },
           {
+            "name": "x-patient-proof",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "name": "X-Correlation-ID",
             "in": "header",
             "required": true,
@@ -5356,6 +6539,14 @@
             "name": "resultId",
             "required": true,
             "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "x-patient-proof",
+            "required": true,
+            "in": "header",
             "schema": {
               "type": "string"
             }
@@ -7214,7 +8405,7 @@
             "bearerAuth": []
           }
         ],
-        "summary": "Mark an eligible past confirmed appointment as no-show",
+        "summary": "Mark no-show explicitly; isolated CLINICAL_WORKFLOW_01 requires scheduled end and no started visit, legacy profile retains its temporal contract",
         "tags": [
           "Clinic Appointments"
         ]
@@ -7361,9 +8552,30 @@
             }
           }
         ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "summary"
+                ],
+                "properties": {
+                  "summary": {
+                    "type": "string",
+                    "minLength": 3,
+                    "maxLength": 8000
+                  }
+                }
+              }
+            }
+          }
+        },
         "responses": {
           "200": {
-            "description": "Приём закрыт, заключение сохранено, push-событие поставлено в outbox."
+            "description": "Исторический визит завершён. Публикация документа выполняется отдельно. Для целевого workflow этот маршрут заблокирован."
           },
           "403": {
             "description": "Требуются capability clinical.visit.complete и активная membership врача в локации."
@@ -7380,7 +8592,7 @@
             "bearerAuth": []
           }
         ],
-        "summary": "Закрытие приёма врачом с публикацией заключения владельцу",
+        "summary": "Историческое завершение приёма; целевой workflow требует явного start",
         "tags": [
           "Clinic Portal"
         ],
@@ -8252,7 +9464,7 @@
         ],
         "responses": {
           "200": {
-            "description": "Slots include source, integration mode, freshness and current counters."
+            "description": "Slots include source, integration mode, freshness and current counters; doctorShifts contains location-scoped shift inventory."
           },
           "401": {
             "description": "Clinic employee JWT is required."
@@ -9579,7 +10791,10 @@
                       "type": "string",
                       "enum": [
                         "CONFIRMED",
-                        "COMPLETED"
+                        "IN_PROGRESS",
+                        "COMPLETED",
+                        "INCOMPLETE",
+                        "NO_SHOW"
                       ]
                     },
                     "petDisplayName": {
@@ -9587,6 +10802,29 @@
                     },
                     "species": {
                       "type": "string"
+                    },
+                    "clinicalWorkflow": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": [
+                        "petId",
+                        "assignmentGeneration",
+                        "visitVersion"
+                      ],
+                      "properties": {
+                        "petId": {
+                          "type": "string",
+                          "format": "uuid"
+                        },
+                        "assignmentGeneration": {
+                          "type": "integer",
+                          "minimum": 1
+                        },
+                        "visitVersion": {
+                          "type": "integer",
+                          "nullable": true
+                        }
+                      }
                     }
                   }
                 }
@@ -9746,6 +10984,90 @@
         },
         "tags": [
           "WorkerRoutes"
+        ]
+      }
+    },
+    "/v1/public/clinic-catalog": {
+      "get": {
+        "operationId": "GuestClinicCatalog_list",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Public booking discovery"
+        ]
+      }
+    },
+    "/v1/public/clinic-catalog/{clinicId}/locations/{locationId}": {
+      "get": {
+        "operationId": "GuestClinicCatalog_detail",
+        "parameters": [
+          {
+            "name": "clinicId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "locationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Public booking discovery"
+        ]
+      }
+    },
+    "/v1/public/clinic-catalog/{clinicId}/locations/{locationId}/services/{serviceId}/availability": {
+      "get": {
+        "operationId": "availability",
+        "parameters": [
+          {
+            "name": "clinicId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "locationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "serviceId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Public booking discovery"
         ]
       }
     },
@@ -10777,6 +12099,14 @@
           "clinicScopes"
         ]
       },
+      "GuestContextDto": {
+        "type": "object",
+        "properties": {}
+      },
+      "GuestCreateDto": {
+        "type": "object",
+        "properties": {}
+      },
       "CreateHoldDto": {
         "type": "object",
         "properties": {
@@ -11183,6 +12513,57 @@
         "type": "object",
         "properties": {}
       },
+      "ClinicAppointmentOperationsDto": {
+        "type": "object",
+        "properties": {
+          "slotId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "serviceId": {
+            "type": "string",
+            "nullable": true,
+            "format": "uuid"
+          },
+          "lifecycle": {
+            "type": "string"
+          },
+          "canCancel": {
+            "type": "boolean"
+          },
+          "canPropose": {
+            "type": "boolean"
+          },
+          "cancellationReason": {
+            "type": "string",
+            "nullable": true
+          },
+          "events": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": "string"
+                },
+                "at": {
+                  "type": "string",
+                  "format": "date-time"
+                }
+              }
+            }
+          }
+        },
+        "required": [
+          "slotId",
+          "serviceId",
+          "lifecycle",
+          "canCancel",
+          "canPropose",
+          "cancellationReason",
+          "events"
+        ]
+      },
       "ClinicAppointmentDetailAppointmentDto": {
         "type": "object",
         "properties": {
@@ -11271,8 +12652,9 @@
         "type": "object",
         "properties": {
           "id": {
-            "type": "string",
-            "format": "uuid"
+            "type": "object",
+            "format": "uuid",
+            "nullable": true
           },
           "displayName": {
             "type": "string"
@@ -11308,6 +12690,9 @@
       "ClinicAppointmentDetailDto": {
         "type": "object",
         "properties": {
+          "operations": {
+            "$ref": "#/components/schemas/ClinicAppointmentOperationsDto"
+          },
           "clinicId": {
             "type": "string",
             "format": "uuid"
@@ -11374,6 +12759,7 @@
           }
         },
         "required": [
+          "operations",
           "clinicId",
           "locationId",
           "serverNow",
@@ -12106,6 +13492,30 @@
           "generatedAt"
         ]
       },
+      "ClinicWorkspaceContextDto": {
+        "type": "object",
+        "properties": {
+          "clinicName": {
+            "type": "string"
+          },
+          "locationAddress": {
+            "type": "string"
+          },
+          "locationPhone": {
+            "type": "string",
+            "nullable": true
+          },
+          "timezone": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "clinicName",
+          "locationAddress",
+          "locationPhone",
+          "timezone"
+        ]
+      },
       "WorkspaceFreshnessDto": {
         "type": "object",
         "properties": {
@@ -12137,6 +13547,9 @@
           "locationId": {
             "type": "string",
             "format": "uuid"
+          },
+          "context": {
+            "$ref": "#/components/schemas/ClinicWorkspaceContextDto"
           },
           "serverNow": {
             "type": "string",
@@ -12441,6 +13854,14 @@
       "OwnerClinicServiceDto": {
         "type": "object",
         "properties": {
+          "supportedSpecies": {
+            "nullable": true,
+            "description": "Null means no species restriction; empty list supports no species.",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "serviceId": {
             "type": "string",
             "format": "uuid"

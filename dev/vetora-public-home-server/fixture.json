@@ -1,0 +1,20 @@
+{
+  "evidenceClass": "TEST_ISOLATED_BACKEND_VERIFIED",
+  "database": "vetora_home_server_f8e9794d6f287132",
+  "clinicId": "0d0d6993-ebe5-4fe5-83ae-936b556a8c9d",
+  "locationId": "383f886c-cd9a-43f9-87b7-306f1a4815b3",
+  "serviceId": "02151d80-9f29-48dd-b210-0100a5020b7c",
+  "adminId": "1cd8e599-06a6-44e4-9554-fd9ba2226444",
+  "slotIds": [
+    "c20b4984-c315-4a72-b5e0-dfc706c4e2ab",
+    "0023bf44-f441-40ba-9313-aba1bca9a2dc",
+    "0956faee-a4a0-4ffa-8bab-47f1554e5a1e",
+    "6f939aed-91b4-460d-a4a3-ea3f647999f8",
+    "2e3f3c91-5bd0-4e9a-bd7e-12a9a54679bc",
+    "dbbfa8d8-e876-4e07-a790-201e2a98cb9b",
+    "71c79168-d26f-4a5e-875d-e9513d14e1e7",
+    "c149fd09-f7d0-4c68-a44f-42a7d21da800",
+    "4eaf2ad6-c4d3-4084-8d60-6ae1e3b86efb",
+    "345f5fdd-5efb-49b6-9930-0aa175356d64"
+  ]
+}

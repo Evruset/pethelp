@@ -1,5 +1,5 @@
 import { BadRequestException, Body, Controller, Headers, HttpCode, HttpStatus, Param, Post, UseGuards } from '@nestjs/common';
-import { ApiBearerAuth, ApiConflictResponse, ApiCreatedResponse, ApiExtension, ApiForbiddenResponse, ApiHeader, ApiOkResponse, ApiOperation, ApiTags, ApiUnauthorizedResponse, ApiUnprocessableEntityResponse } from '@nestjs/swagger';
+import { ApiBody, ApiBearerAuth, ApiConflictResponse, ApiCreatedResponse, ApiExtension, ApiForbiddenResponse, ApiHeader, ApiOkResponse, ApiOperation, ApiTags, ApiUnauthorizedResponse, ApiUnprocessableEntityResponse } from '@nestjs/swagger';
 import { Capability } from '../auth/capability';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
@@ -92,14 +92,15 @@ export class ClinicPortalController {
   }
 
   @Post('clinic/booking-holds/:holdId/complete')
+  @ApiBody({schema:{type:'object',additionalProperties:false,required:['summary'],properties:{summary:{type:'string',minLength:3,maxLength:8000}}}})
   @HttpCode(HttpStatus.OK)
   @UseGuards(JwtAuthGuard, RolesGuard)
   @Roles(Role.CLINIC_VETERINARIAN)
   @ApiBearerAuth(SWAGGER_BEARER_AUTH)
-  @ApiOperation({ summary: 'Закрытие приёма врачом с публикацией заключения владельцу' })
+  @ApiOperation({ summary: 'Историческое завершение приёма; целевой workflow требует явного start' })
   @ApiExtension('x-required-capabilities', [Capability.CLINICAL_VISIT_COMPLETE])
   @ApiHeader({ name: 'X-Correlation-ID', required: true, schema: { type: 'string', format: 'uuid' } })
-  @ApiOkResponse({ description: 'Приём закрыт, заключение сохранено, push-событие поставлено в outbox.' })
+  @ApiOkResponse({ description: 'Исторический визит завершён. Публикация документа выполняется отдельно. Для целевого workflow этот маршрут заблокирован.' })
   @ApiForbiddenResponse({ description: 'Требуются capability clinical.visit.complete и активная membership врача в локации.' })
   @ApiConflictResponse({ description: 'SLOT_LOCKED_RETRY.' })
   @ApiUnprocessableEntityResponse({ description: 'INVALID_STATE_TRANSITION или невалидное заключение.' })

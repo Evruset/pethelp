@@ -36,7 +36,10 @@ export type WorkspaceSection =
   | UnavailableSection<'VETERINARIAN'>
   | UnavailableSection<'QUALITY'>;
 
+export type ClinicWorkspaceContext = {clinicName:string;locationAddress:string;locationPhone:string|null;timezone:string};
+
 export type ClinicWorkspaceHome = {
+  context?: ClinicWorkspaceContext;
   clinicId: string;
   locationId: string;
   serverNow: string;
@@ -149,7 +152,7 @@ export function parseClinicWorkspaceHome(
     throw new ClinicWorkspaceHomeResponseError('oversized');
   }
   if (!record(payload)
-    || !exactKeys(payload, ['clinicId', 'locationId', 'serverNow', 'generatedAt', 'freshness', 'sections'])
+    || !exactKeys(payload, ['clinicId', 'locationId', 'serverNow', 'generatedAt', 'freshness', 'sections',...('context' in payload?['context']:[])])
     || payload.clinicId !== expected.clinicId || payload.locationId !== expected.locationId
     || !instant(payload.serverNow) || !instant(payload.generatedAt)
     || !record(payload.freshness) || !exactKeys(payload.freshness, ['state', 'maxAgeSeconds'])
@@ -157,9 +160,17 @@ export function parseClinicWorkspaceHome(
     || !Array.isArray(payload.sections) || payload.sections.length !== SECTION_ORDER.length) {
     throw new ClinicWorkspaceHomeResponseError('malformed');
   }
+  let context:ClinicWorkspaceContext|undefined;
+  if(payload.context!==undefined){
+    const c=payload.context;
+    if(!record(c)||!exactKeys(c,['clinicName','locationAddress','locationPhone','timezone'])||typeof c.clinicName!=='string'||!c.clinicName.trim()||c.clinicName.length>500||typeof c.locationAddress!=='string'||c.locationAddress.length>1000||!(c.locationPhone===null||typeof c.locationPhone==='string'&&c.locationPhone.length<=100)||typeof c.timezone!=='string')throw new ClinicWorkspaceHomeResponseError('malformed');
+    try{new Intl.DateTimeFormat('ru-RU',{timeZone:c.timezone}).format(0);}catch{throw new ClinicWorkspaceHomeResponseError('malformed');}
+    context={clinicName:c.clinicName,locationAddress:c.locationAddress,locationPhone:c.locationPhone as string|null,timezone:c.timezone};
+  }
   const rawSections = payload.sections as unknown[];
   const sections = SECTION_ORDER.map((kind, index) => parseSection(rawSections[index], kind)) as ClinicWorkspaceHome['sections'];
   return {
+    ...(context?{context}:{}),
     clinicId: payload.clinicId,
     locationId: payload.locationId,
     serverNow: payload.serverNow,

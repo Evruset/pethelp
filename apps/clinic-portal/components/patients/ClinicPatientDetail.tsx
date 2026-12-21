@@ -1,6 +1,8 @@
 'use client';
 
 import Link from 'next/link';
+import {useClinicDisplayContext} from '@/components/layout/ClinicDisplayContext';
+import {timezoneLabel} from '@/lib/product-display';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   fetchPatientDetail, mutatePatientAdministrativeReference, mutatePatientLocalProfile,
@@ -14,19 +16,20 @@ type Phase = 'loading' | 'ready' | 'not-found' | 'denied' | 'policy' | 'error' |
 const sex = (value: PatientDetail['patient']['pet']['sexCode']) =>
   value === 'MALE' ? 'Самец' : value === 'FEMALE' ? 'Самка' : value === 'UNKNOWN' ? 'Пол не уточнён' : 'Пол не указан';
 const date = (value: string | null) => value ? new Intl.DateTimeFormat('ru-RU', {
-  day: 'numeric', month: 'long', year: 'numeric',
+  day: 'numeric', month: 'long', year: 'numeric',timeZone:'UTC',
 }).format(new Date(value)) : 'Не указана';
-const instant = (value: string) => new Intl.DateTimeFormat('ru-RU', {
-  day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit',
-}).format(new Date(value));
+const instant = (value: string,timeZone='UTC') => new Intl.DateTimeFormat('ru-RU', {
+  day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit',timeZone,
+}).format(new Date(value))+' · '+timezoneLabel(timeZone);
 function Fact({ label, value }: { label: string; value: string }) {
   return <div className="min-w-0"><dt className="text-xs font-semibold uppercase tracking-wide text-slate-500">{label}</dt><dd className="mt-1 break-words text-sm text-slate-800">{value}</dd></div>;
 }
 function Appointment({ item, clinicId, locationId }: { item: PatientAppointment; clinicId: string; locationId: string }) {
+ const zone=useClinicDisplayContext()?.timezone??'UTC';
   const href = `/clinics/${encodeURIComponent(clinicId)}/locations/${encodeURIComponent(locationId)}/appointments/${encodeURIComponent(item.appointmentId)}`;
   return <li className="rounded-xl border border-slate-200 p-4">
     <div className="flex flex-wrap items-start justify-between gap-2"><div>
-      <p className="font-semibold text-slate-950">{instant(item.startsAt)}</p>
+      <p className="font-semibold text-slate-950">{instant(item.startsAt,zone)}</p>
       <p className="mt-1 text-sm text-slate-600">{item.service.displayName ?? 'Услуга не указана'}</p>
     </div><span className="rounded-full border border-slate-300 bg-slate-50 px-3 py-1 text-sm font-semibold text-slate-800">{item.statusLabel}</span></div>
     <p className="mt-2 text-sm text-slate-600">Ветеринар: {item.veterinarian.displayName ?? 'не указан'}</p>
@@ -50,6 +53,7 @@ function AppointmentBlock({ title, item, clinicId, locationId }: {
 }
 
 export function ClinicPatientDetailView({ clinicId, locationId, patientId, invalid = false, canEditLocalAlias = false }: Props) {
+  const zone=useClinicDisplayContext()?.timezone??'UTC';
   const [detail, setDetail] = useState<PatientDetail | null>(null);
   const [phase, setPhase] = useState<Phase>(invalid ? 'not-found' : 'loading');
   const [refreshing, setRefreshing] = useState(false);
@@ -340,7 +344,7 @@ export function ClinicPatientDetailView({ clinicId, locationId, patientId, inval
         </section>
         <section aria-labelledby="relationship-title" className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:p-7">
           <h2 id="relationship-title" className="text-xl font-semibold text-slate-950">Административная связь</h2><dl className="mt-5 grid gap-5 sm:grid-cols-2">
-            <Fact label="Первое обращение" value={instant(patient.relationship.firstSeenAt)} /><Fact label="Последнее обращение" value={instant(patient.relationship.lastSeenAt)} />
+            <Fact label="Первое обращение" value={instant(patient.relationship.firstSeenAt,zone)} /><Fact label="Последнее обращение" value={instant(patient.relationship.lastSeenAt,zone)} />
             <Fact label="Статус" value="Доступен для административной работы" /><Fact label="Локация" value="Текущая выбранная локация" />
           </dl>
         </section>
@@ -349,7 +353,7 @@ export function ClinicPatientDetailView({ clinicId, locationId, patientId, inval
             <h2 id="local-alias-title" className="text-xl font-semibold text-slate-950">Имя в клинике</h2>
             <p className="mt-2 break-words text-base font-semibold text-slate-900">{patient.localProfile.alias ?? 'Не задано'}</p>
             <p className="mt-2 max-w-3xl text-sm text-slate-600">Внутреннее имя для сотрудников этой клиники. Оно не изменяет официальное имя питомца и не показывается владельцу.</p>
-            {patient.localProfile.updatedAt && <p className="mt-2 text-xs text-slate-500">Обновлено: {instant(patient.localProfile.updatedAt)}</p>}
+            {patient.localProfile.updatedAt && <p className="mt-2 text-xs text-slate-500">Обновлено: {instant(patient.localProfile.updatedAt,zone)}</p>}
           </div>
           {writeAvailable && phase === 'ready' && <button ref={aliasEditButton} type="button" onClick={openAliasEditor}
             disabled={referencePending} className="min-h-11 shrink-0 rounded-xl border border-blue-300 px-4 py-2 text-sm font-semibold text-blue-800 hover:bg-blue-50 disabled:opacity-50">

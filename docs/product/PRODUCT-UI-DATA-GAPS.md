@@ -1,0 +1,22 @@
+# Product UI data truth and decision ledger
+
+Atlas is presentation authority; real DTOs, membership, consent and booking state remain data authority. No migration/auth/state transition changes.
+
+| Gap | Actual contract | Safe display / action | State |
+|---|---|---|---|
+| Staff header names | Effective session IDs only; Owner catalog OWNER-only | Add exact-scope display metadata to existing workspace read after membership+capability gate; no Owner-role endpoint reuse | IMPLEMENTED; scoped regression PASS |
+| Branch name | Schema supplies location address, no independent branch name in used DTO | «Филиал · address»; no invented name | DATA_GAP |
+| Service breakdown | Owner DTO name + INFORMATIONAL amount/currency; no duration/inclusions/exclusions fields | Separate only explicit, recognized fixture metadata from raw display name; do not mutate model. «От» only when explicit source amount matches authoritative amount; otherwise informational. No price comparison by code | IMPLEMENTED; scoped regression PASS |
+| Photos/ratings/distance | Absent from actual Owner DTO | No fabricated images, ratings or travel times; text/avatar placeholder | DATA_GAP |
+| Reason/history/allergy/weight | Only fields explicitly authorized by visit/shared-resource DTO | Show source-bound available data; absent details remain absent. Booking does not grant registry consent | PRESERVED |
+| Future visit completion | Reproduced existing API accepts future synthetic visit; no accepted temporal policy | BLOCKED DECISION: (A) allow scheduled/future documented exceptions; (B) forbid before scheduled start with defined timezone/grace; (C) require explicit early-start/arrival authority. Risks: false clinical chronology vs blocking legitimate early/late care. Need Product Owner rule; tests should cover now/boundary/timezone/replay/access. No arbitrary new UI/backend rule | BLOCKED_PRODUCT_DECISION |
+| Personal doctor / shifts | Location-authorized visits; DoctorShift read-only | No «my assigned» claim, shift CRUD or regeneration | OUT_OF_SCOPE |
+| External auth/legal/device UAT | Local fixture/stub only | NOT_VALIDATED / NOT_STARTED | HUMAN_EXTERNAL_GATE |
+| Supported species | Owner service DTO now exposes optional supportedSpecies from existing supported_species; Booking Core enforces it | Incompatible service choices disabled for selected pet; null means unrestricted and [] means none. No Core bypass. | IMPLEMENTED; Owner24/readonly11 checks PASS |
+| Clinical diary timezone | Diary visit DTO omits timezone | Date-only UTC formatting remains explicit execution deviation; do not use device timezone or guess Moscow. Appointment cards/proposals/sharing use authoritative zone where supplied | DATA_GAP |
+| Owner appointment cost | Detail backend already returns priceAmount/currency; parser previously dropped them | Optional fields validated and preserved; show actual informational amount and explicit source-based «от» only | IMPLEMENTED; 23 detail checks + TypeScript PASS; independent review PASS |
+| Owner route action | Backend exposes canOpenRoute/address/coordinates; no approved existing RN maps-provider integration found | Phone/address shown; no new provider dependency or invented route integration | ACTION_GAP |
+| Availability cost/context | Availability DTO omits price, Root retains selected pet | Reuse existing scoped service read for actual informational cost and Root selected-pet context; failed/stale service reads hide cost; submit still rechecks actual conditions | IMPLEMENTED |
+| Owner account / appointment summary | Profile surface has no owner name/phone/preferences; appointment summary lacks service name | Preserve real account actions and actual appointment facts; no placeholders presented as facts | DATA_GAP |
+| Clinic Landing versus Atlas Today | Existing workspace summary supplies aggregate pending/deadline, today/overdue/next-appointment facts, but no named previews, arrival, room or at-doctor state | Use source-bound counts and actual registry/queue links; omit unsupported named lists/KPI and staff-created booking. Homepage and journal remain distinct routes | IMPLEMENTED_WITH_DOCUMENTED_DEVIATIONS; full TARGET capability remains PARTIAL |
+| Clinic Landing date/time | Existing serverNow/generatedAt/context.timezone and nextScheduledAt | Server calendar day, generation timestamp and next appointment in branch zone; explicit UTC for legacy payloads. Client loadedAt remains only freshness control | IMPLEMENTED; cross-zone and legacy E2E PASS |

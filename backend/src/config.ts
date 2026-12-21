@@ -3,6 +3,7 @@ export interface AppConfig {
   readonly databaseUrl: string;
   readonly holdTtlMinutes: number;
   readonly workersEnabled: boolean;
+  readonly holdExpirationEnabled: boolean;
   readonly outboxPollIntervalMs: number;
   readonly outboxBatchSize: number;
   readonly jwtSecret: string;
@@ -117,6 +118,11 @@ export const config: AppConfig = Object.freeze({
   databaseUrl: process.env.DATABASE_URL ?? 'postgres://vethelp:vethelp@localhost:5432/vethelp',
   holdTtlMinutes: intEnv('HOLD_TTL_MINUTES', 10),
   workersEnabled: (process.env.WORKERS_ENABLED ?? 'true').toLowerCase() === 'true',
+  holdExpirationEnabled: (() => {
+    const value = process.env.HOLD_EXPIRATION_ENABLED ?? process.env.WORKERS_ENABLED ?? 'true';
+    if (!/^(true|false)$/i.test(value)) throw new Error('HOLD_EXPIRATION_ENABLED must be true or false');
+    return value.toLowerCase() === 'true';
+  })(),
   outboxPollIntervalMs: intEnv('OUTBOX_POLL_INTERVAL_MS', 3000),
   outboxBatchSize: intEnv('OUTBOX_BATCH_SIZE', 20),
   jwtSecret,

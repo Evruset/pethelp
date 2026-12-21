@@ -1,3 +1,5 @@
+jest.mock('../config', () => ({ config: {holdExpirationEnabled:true} }));
+import { config } from '../config';
 import { HoldExpirationService } from './hold-expiration.service';
 
 describe('HoldExpirationService lifecycle', () => {
@@ -34,7 +36,7 @@ describe('HoldExpirationService lifecycle', () => {
     );
 
     await jest.advanceTimersByTimeAsync(15_000);
-    expect(expireHolds).toHaveBeenCalledTimes(2);
+    expect(expireHolds).toHaveBeenCalledTimes(3);
 
     await service.onModuleDestroy();
     expect(jest.getTimerCount()).toBe(0);
@@ -101,4 +103,15 @@ describe('HoldExpirationService lifecycle', () => {
     expect(failed).toMatchObject({ running: false, processedTotal: 2, failuresTotal: 1 });
     expect(JSON.stringify(failed)).not.toContain('secret database detail');
   });
+});
+
+it('keeps scheduling disabled independently from other workers', async () => {
+ jest.useFakeTimers();(config as any).holdExpirationEnabled=false;
+ const expireHolds=jest.fn();const service=new HoldExpirationService({expireHolds} as never);
+ service.onModuleInit();expect(jest.getTimerCount()).toBe(0);expect(service.healthSnapshot()).toMatchObject({enabled:false,healthy:false});
+ await service.onModuleDestroy();(config as any).holdExpirationEnabled=true;jest.useRealTimers();
+});
+it('reports startup, freshness, staleness and stopping without exposing errors',async()=>{
+ jest.useFakeTimers();const service=new HoldExpirationService({expireHolds:jest.fn().mockResolvedValue({expired:0}),expirationBacklog:jest.fn().mockResolvedValue({pendingCount:0,overdueCount:0,oldestOverdueAgeSeconds:null})} as never);
+ expect(service.healthSnapshot().healthy).toBe(false);await service.runOnce();expect(service.healthSnapshot().healthy).toBe(true);await jest.advanceTimersByTimeAsync(45000);expect(service.healthSnapshot().healthy).toBe(false);await service.runOnce();await service.onModuleDestroy();expect(service.healthSnapshot().healthy).toBe(false);jest.useRealTimers();
 });

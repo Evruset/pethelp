@@ -61,7 +61,7 @@ describe('Owner clinic catalog PostgreSQL projection',()=>{
     expect(result?.slots.map(slot=>slot.slotId)).toEqual([free,partial]);expect(result?.slots[0]).toEqual(expect.objectContaining({expectedVersion:3,localDate:expect.stringMatching(/^\d{4}-\d{2}-\d{2}$/),localTime:expect.stringMatching(/^\d{2}:\d{2}$/)}));
     expect(Object.keys(result!.slots[0]).sort()).toEqual(['endsAt','expectedVersion','localDate','localTime','slotId','startsAt']);
     expect((await db.query('SELECT id,held_count,booked_count,version FROM clinic_schema.appointment_slots WHERE clinic_location_id=$1 ORDER BY id',[active.location])).rows).toEqual(before.rows);
-    expect(Object.keys(result??{}).sort()).toEqual(['clinicName','horizonEndsAt','observedAt','serviceName','slots','timezone']);
+    expect(Object.keys(result??{}).sort()).toEqual(['clinicName','confirmationMode','horizonEndsAt','observedAt','serviceName','slots','timezone']);
     await db.query('UPDATE clinic_schema.appointment_slots SET held_count=0,version=version+1 WHERE id=$1',[held]);
     expect((await service.readOwnerAvailability(active.clinic,active.location,serviceId))?.slots.map(slot=>slot.slotId)).toEqual([free,partial,held]);
     expect(await service.readOwnerAvailability(randomUUID(),active.location,serviceId)).toBeUndefined();

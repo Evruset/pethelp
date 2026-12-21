@@ -43,6 +43,14 @@ export class ClinicWorkspaceHomeService {
           throw DomainErrors.clinicScopeMismatch();
         }
 
+        // Display metadata is read only after the existing exact membership/capability gate.
+        const metadata = await client.query<{clinic_name:string;address:string;phone:string|null}>(
+          `SELECT COALESCE(NULLIF(c.public_name,''),c.legal_name) AS clinic_name,l.address,l.phone
+           FROM clinic_schema.clinic_locations l JOIN clinic_schema.clinics c ON c.id=l.clinic_id
+           WHERE c.id=$1::uuid AND l.id=$2::uuid`, [input.clinicId,input.locationId]);
+        if(metadata.rowCount!==1)throw DomainErrors.clinicScopeMismatch();
+        const context={clinicName:metadata.rows[0].clinic_name,locationAddress:metadata.rows[0].address,locationPhone:metadata.rows[0].phone,timezone:authority.timezone};
+
         const queue = queueAllowed
           ? await this.withSectionSavepoint(client, 'workspace_queue', () => this.queueSummary(client, input.locationId, authority.serverNow), WorkspaceSectionKind.QUEUE, generatedAt)
           : this.unavailable(WorkspaceSectionKind.QUEUE, WorkspaceAvailability.NOT_AUTHORIZED, generatedAt);
@@ -56,6 +64,7 @@ export class ClinicWorkspaceHomeService {
         return {
           clinicId: input.clinicId,
           locationId: input.locationId,
+          context,
           serverNow: generatedAt,
           generatedAt,
           freshness: { state: WorkspaceFreshnessState.FRESH, maxAgeSeconds: 30 },

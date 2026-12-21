@@ -19,6 +19,7 @@ export type OwnerAppointmentPresentation = {
 };
 
 export type OwnerAppointmentSummary = {
+  timezone?: string;
   holdId: string;
   appointmentId: string | null;
   state: string;
@@ -30,7 +31,10 @@ export type OwnerAppointmentSummary = {
   pet: { id: string; name: string; species: string };
 };
 
+export type OwnerClinicalWorkflow = { bookingState:string; appointmentState:string|null; visitState:string; documentState:string; doctorName:string|null };
+
 export type OwnerAppointmentDetail = OwnerAppointmentSummary & {
+  clinicalWorkflow?:OwnerClinicalWorkflow;
   version: number;
   expiresAt: string;
   latestStatusUpdateAt: string;
@@ -112,7 +116,9 @@ function cancellationPolicy(state: string, bucket: OwnerAppointmentSummary['buck
 export function ownerAppointmentPresentation(
   state: string,
   bucket: 'REQUIRES_ACTION' | 'ACTIVE' | 'HISTORY',
+  facts: {clinicDeclined?:boolean} = {},
 ): OwnerAppointmentPresentation {
+  if(state==='RELEASED'&&facts.clinicDeclined)return {code:'NOT_CONFIRMED',label:'Отклонена',description:'Клиника отклонила заявку. Это время не подтверждено.',tone:'danger'};
   if (bucket === 'HISTORY' && state === 'CONFIRMED') {
     return {
       code: 'VISIT_TIME_PASSED',
@@ -172,7 +178,7 @@ export function ownerAppointmentPresentation(
       return {
         code: 'HISTORY_RECORDED',
         label: 'Приём завершён',
-        description: 'Заключение врача сохранено в истории питомца.',
+        description: 'Клиника отметила завершение приёма. Опубликованные результаты доступны в дневнике.',
         tone: 'success',
       };
     case 'EXPIRED':
@@ -195,7 +201,7 @@ export function ownerAppointmentPresentation(
       return bucket === 'HISTORY'
           ? {
               code: 'HISTORY_RECORDED',
-              label: 'Запись завершена',
+              label: 'Запись в истории',
               description: 'Событие сохранено в истории записи.',
               tone: 'neutral',
             }
@@ -214,6 +220,7 @@ export class OwnerAppointmentsService {
 
   async list(owner: JwtPayload, limit = 100): Promise<OwnerAppointmentSummary[]> {
     const result = await this.database.query<{
+      clinic_declined?: boolean;
       hold_id: string;
       appointment_id: string | null;
       state: string;
@@ -222,6 +229,7 @@ export class OwnerAppointmentsService {
       ends_at: Date;
       clinic_id: string;
       clinic_name: string;
+      timezone: string;
       address: string;
       pet_id: string;
       pet_name: string;
@@ -233,6 +241,7 @@ export class OwnerAppointmentsService {
         hold.id AS hold_id,
         appointment.id AS appointment_id,
         hold.state AS state,
+        (hold.state='RELEASED' AND EXISTS(SELECT 1 FROM audit_schema.audit_log declined WHERE declined.aggregate_type='booking_hold' AND declined.aggregate_id=hold.id AND declined.action='booking.declined' AND declined.actor_type='CLINIC_EMPLOYEE')) AS clinic_declined,
         CASE
           WHEN hold.state = 'ALTERNATIVE_PENDING' AND slot.ends_at > server_time.value THEN 'REQUIRES_ACTION'
           WHEN slot.ends_at <= server_time.value THEN 'HISTORY'
@@ -251,7 +260,7 @@ export class OwnerAppointmentsService {
         slot.starts_at,
         slot.ends_at,
         clinic.id AS clinic_id,
-        clinic.public_name AS clinic_name,
+        clinic.public_name AS clinic_name, clinic.timezone,
         location.address,
         pet.id AS pet_id,
         pet.name AS pet_name,
@@ -290,11 +299,12 @@ export class OwnerAppointmentsService {
     );
 
     return result.rows.map((row) => ({
+      timezone:row.timezone,
       holdId: row.hold_id,
       appointmentId: row.appointment_id,
       state: row.state,
       bucket: row.bucket,
-      presentation: ownerAppointmentPresentation(row.state, row.bucket),
+      presentation: ownerAppointmentPresentation(row.state, row.bucket, {clinicDeclined:row.clinic_declined}),
       startsAt: row.starts_at.toISOString(),
       endsAt: row.ends_at.toISOString(),
       clinic: {
@@ -318,13 +328,15 @@ export class OwnerAppointmentsService {
       }
     }
     const result = await this.database.query<{
+      clinic_declined?: boolean;
       hold_id: string; appointment_id: string | null; state: string;
       bucket: OwnerAppointmentSummary['bucket']; bucket_rank: number; sort_at: Date;
-      starts_at: Date; ends_at: Date; clinic_id: string; clinic_name: string;
+      starts_at: Date; ends_at: Date; clinic_id: string; clinic_name: string; timezone: string;
       address: string; pet_id: string; pet_name: string; pet_species: string;
     }>(`
       WITH classified AS (
         SELECT hold.id AS hold_id, appointment.id AS appointment_id, hold.state,
+          (hold.state='RELEASED' AND EXISTS(SELECT 1 FROM audit_schema.audit_log declined WHERE declined.aggregate_type='booking_hold' AND declined.aggregate_id=hold.id AND declined.action='booking.declined' AND declined.actor_type='CLINIC_EMPLOYEE')) AS clinic_declined,
           CASE WHEN hold.state='ALTERNATIVE_PENDING' AND slot.ends_at>$6 THEN 'REQUIRES_ACTION'
                WHEN slot.ends_at<=$6 THEN 'HISTORY'
                WHEN hold.state IN ('MANUAL_CONFIRM_PENDING','MIS_RESERVATION_PENDING','MIS_RECONCILIATION_PENDING','MIS_HELD','ALTERNATIVE_PENDING','CONFIRMED','CANCELLATION_REQUESTED','RESCHEDULE_REQUESTED') THEN 'ACTIVE'
@@ -333,7 +345,7 @@ export class OwnerAppointmentsService {
                WHEN slot.ends_at>$6 AND hold.state IN ('MANUAL_CONFIRM_PENDING','MIS_RESERVATION_PENDING','MIS_RECONCILIATION_PENDING','MIS_HELD','ALTERNATIVE_PENDING','CONFIRMED','CANCELLATION_REQUESTED','RESCHEDULE_REQUESTED') THEN 1 ELSE 2 END AS bucket_rank,
           date_trunc('milliseconds', CASE WHEN hold.state='ALTERNATIVE_PENDING' AND slot.ends_at>$6 THEN COALESCE(hold.alternative_expires_at,hold.expires_at)
                WHEN slot.ends_at>$6 THEN slot.starts_at ELSE hold.state_changed_at END) AS sort_at,
-          slot.starts_at,slot.ends_at,clinic.id AS clinic_id,clinic.public_name AS clinic_name,location.address,
+          slot.starts_at,slot.ends_at,clinic.id AS clinic_id,clinic.public_name AS clinic_name, clinic.timezone,location.address,
           pet.id AS pet_id,pet.name AS pet_name,pet.species AS pet_species
         FROM booking_schema.booking_holds hold
         JOIN clinic_schema.appointment_slots slot ON slot.id=hold.slot_id
@@ -358,8 +370,9 @@ export class OwnerAppointmentsService {
     const hasMore = result.rows.length > input.limit;
     const selected = result.rows.slice(0, input.limit);
     const rows: OwnerAppointmentSummary[] = selected.map((row) => ({
+      timezone:row.timezone,
       holdId: row.hold_id, appointmentId: row.appointment_id, state: row.state,
-      bucket: row.bucket, presentation: ownerAppointmentPresentation(row.state, row.bucket),
+      bucket: row.bucket, presentation: ownerAppointmentPresentation(row.state, row.bucket, {clinicDeclined:row.clinic_declined}),
       startsAt: row.starts_at.toISOString(), endsAt: row.ends_at.toISOString(),
       clinic: { id: row.clinic_id, name: row.clinic_name, address: row.address },
       pet: { id: row.pet_id, name: row.pet_name, species: row.pet_species },
@@ -379,6 +392,7 @@ export class OwnerAppointmentsService {
     holdId: string,
   ): Promise<OwnerAppointmentDetail | undefined> {
     const result = await this.database.query<{
+      clinic_declined?: boolean;
       hold_id: string;
       appointment_id: string | null;
       state: string;
@@ -390,6 +404,7 @@ export class OwnerAppointmentsService {
       ends_at: Date;
       clinic_id: string;
       clinic_name: string;
+      timezone: string;
       location_id: string;
       address: string;
       phone: string | null;
@@ -404,6 +419,7 @@ export class OwnerAppointmentsService {
       pet_name: string;
       pet_species: string;
       server_now: Date;
+      clinical_workflow?:OwnerClinicalWorkflow;
       lifecycle_state: string | null; cancelled_by: string | null; cancelled_at: Date | null;
       late_cancellation: boolean | null; cancellation_reason_code: string | null;
       cancellation_reason_text: string | null; no_show_at: Date | null;
@@ -414,6 +430,7 @@ export class OwnerAppointmentsService {
         hold.id AS hold_id,
         appointment.id AS appointment_id,
         hold.state AS state,
+        (hold.state='RELEASED' AND EXISTS(SELECT 1 FROM audit_schema.audit_log declined WHERE declined.aggregate_type='booking_hold' AND declined.aggregate_id=hold.id AND declined.action='booking.declined' AND declined.actor_type='CLINIC_EMPLOYEE')) AS clinic_declined,
         CASE
           WHEN hold.state = 'ALTERNATIVE_PENDING' AND slot.ends_at > server_time.value THEN 'REQUIRES_ACTION'
           WHEN slot.ends_at <= server_time.value THEN 'HISTORY'
@@ -435,7 +452,7 @@ export class OwnerAppointmentsService {
         slot.starts_at,
         slot.ends_at,
         clinic.id AS clinic_id,
-        clinic.public_name AS clinic_name,
+        clinic.public_name AS clinic_name, clinic.timezone,
         location.id AS location_id,
         location.address,
         location.phone,
@@ -450,6 +467,9 @@ export class OwnerAppointmentsService {
         pet.name AS pet_name,
         pet.species AS pet_species,
         server_time.value AS server_now,
+        jsonb_build_object('bookingState',hold.state,'appointmentState',appointment.status,
+          'visitState',COALESCE(cv.status,'NOT_STARTED'),'documentState',COALESCE(cr.status,'NOT_CREATED'),
+          'doctorName',(SELECT st.display_name FROM clinical_schema.appointment_assignments ca JOIN clinical_schema.doctor_identity_links li ON li.id=ca.link_id AND li.active JOIN clinic_schema.clinic_staff st ON st.id=li.staff_id AND st.active WHERE ca.appointment_id=appointment.id AND ca.active)) AS clinical_workflow,
         appointment.lifecycle_state, appointment.cancelled_by, appointment.cancelled_at,
         appointment.late_cancellation, appointment.cancellation_reason_code,
         appointment.cancellation_reason_text, appointment.no_show_at
@@ -458,6 +478,8 @@ export class OwnerAppointmentsService {
       JOIN clinic_schema.clinic_locations location ON location.id = slot.clinic_location_id
       JOIN clinic_schema.clinics clinic ON clinic.id = location.clinic_id
       JOIN pet_schema.pets pet ON pet.id = hold.pet_id
+      LEFT JOIN clinical_schema.visits cv ON cv.booking_hold_id=hold.id AND cv.owner_id=hold.owner_id AND cv.pet_id=hold.pet_id
+      LEFT JOIN clinical_schema.visit_results cr ON cr.visit_id=cv.id
       LEFT JOIN clinic_schema.clinic_services service ON service.id = slot.service_id
       LEFT JOIN booking_schema.appointments appointment ON appointment.hold_id = hold.id
       CROSS JOIN server_time
@@ -471,10 +493,12 @@ export class OwnerAppointmentsService {
     const row = result.rows[0];
     if (!row) return undefined;
     const timeline = await this.timeline(row.hold_id);
-    const presentation = ownerAppointmentPresentation(row.state, row.bucket);
+    const presentation = ownerAppointmentPresentation(row.state, row.bucket, {clinicDeclined:row.clinic_declined});
     const basePolicy = cancellationPolicy(row.state, row.bucket);
-    const policy = { ...basePolicy, canCancel: basePolicy.canCancel && (!row.lifecycle_state || ['CONFIRMED','RESCHEDULE_PROPOSED'].includes(row.lifecycle_state)) };
+    const policy = { ...basePolicy, canCancel: basePolicy.canCancel && (!row.clinical_workflow||row.clinical_workflow.visitState==='NOT_STARTED') && (!row.lifecycle_state || ['CONFIRMED','RESCHEDULE_PROPOSED'].includes(row.lifecycle_state)) };
     return {
+      ...(row.clinical_workflow?{clinicalWorkflow:row.clinical_workflow}:{}),
+      timezone:row.timezone,
       holdId: row.hold_id,
       appointmentId: row.appointment_id,
       state: row.state,
@@ -554,6 +578,8 @@ export class OwnerAppointmentsService {
                WHEN 'mis.reservation.held' THEN 'Время удержано в клинике'
                WHEN 'booking.confirmed' THEN 'Запись подтверждена'
                WHEN 'BOOKING_ALTERNATIVE_PROPOSED' THEN 'Клиника предложила другое время'
+               WHEN 'booking.declined' THEN 'Заявка отклонена'
+               WHEN 'booking.appointment.completed' THEN 'Приём завершён'
                WHEN 'booking.released' THEN 'Заявка отменена'
                WHEN 'booking.cancellation_requested' THEN 'Запрошена отмена'
                WHEN 'booking.expired' THEN 'Срок заявки истёк'
@@ -562,7 +588,7 @@ export class OwnerAppointmentsService {
       FROM audit_schema.audit_log audit
       WHERE audit.aggregate_type = 'booking_hold'
         AND audit.aggregate_id = $1::uuid
-        AND audit.action = ANY(ARRAY['booking.hold.created','mis.reservation.held','booking.confirmed','BOOKING_ALTERNATIVE_PROPOSED','booking.released','booking.hold.released','booking.cancellation_requested','booking.expired','booking.hold.expired'])
+        AND audit.action = ANY(ARRAY['booking.declined','booking.appointment.completed','booking.hold.created','mis.reservation.held','booking.confirmed','BOOKING_ALTERNATIVE_PROPOSED','booking.released','booking.hold.released','booking.cancellation_requested','booking.expired','booking.hold.expired'])
       UNION ALL
       SELECT event.occurred_at AS at, event.event_type AS type,
              CASE event.event_type

@@ -1,11 +1,12 @@
 export type AppointmentBucket = 'upcoming' | 'history';
 
 export type ClinicAppointment = {
+  subjectKind?:'GUEST';
   appointmentId: string;
   aggregateVersion: number;
   statusCode: string;
   slot: { startsAt: string; endsAt: string };
-  pet: { id: string; name: string; speciesLabel: string };
+  pet: { id: string|null; name: string; speciesLabel: string };
   service: { displayName: string } | null;
 };
 
@@ -19,6 +20,7 @@ export type ClinicAppointmentsSnapshot = {
 
 export type AppointmentOperations = {slotId:string;serviceId:string|null;lifecycle:string;canCancel:boolean;canPropose:boolean;cancellationReason:string|null;events:{type:string;at:string}[]};
 export type ClinicAppointmentDetail = {
+  subjectKind?:'GUEST';guestContact?:{displayName:string|null;phone:string|null;phoneVerified:false};
   operations: AppointmentOperations | null;
   clinicId: string;
   locationId: string;
@@ -36,7 +38,7 @@ export type ClinicAppointmentDetail = {
     sourceLabel: string;
   };
   owner: { displayName: string | null; phone: string | null } | null;
-  pet: { id: string; displayName: string; speciesLabel: string; breed: string | null };
+  pet: { id: string|null; displayName: string; speciesLabel: string; breed: string | null };
   service: { displayName: string } | null;
   veterinarian: { displayName: string } | null;
   resource: { displayName: string } | null;
@@ -101,6 +103,7 @@ export function parseClinicAppointmentDetail(
   const schedule = payload.schedule;
   const pet = payload.pet;
   const owner = ownerContact(payload.owner);
+  if(payload.subjectKind==='GUEST'&&(!record(payload.guestContact)||payload.guestContact.phoneVerified!==false||ownerContact(payload.guestContact)===undefined||payload.owner!==null))throw new ClinicAppointmentsResponseError('malformed');
   const service = display(payload.service);
   const veterinarian = display(payload.veterinarian);
   const resource = display(payload.resource);
@@ -109,8 +112,8 @@ export function parseClinicAppointmentDetail(
     || !text(appointment.statusCode) || !strictTimestamp(appointment.createdAt)
     || !strictTimestamp(schedule.startsAt) || !strictTimestamp(schedule.endsAt)
     || Date.parse(schedule.endsAt) <= Date.parse(schedule.startsAt)
-    || !text(schedule.timezone) || !text(schedule.sourceLabel)
-    || !UUID.test(String(pet.id)) || !text(pet.displayName) || !text(pet.speciesLabel)
+    || !text(schedule.timezone) || !validTimezone(schedule.timezone) || !text(schedule.sourceLabel)
+    || !(payload.subjectKind==='GUEST'?pet.id===null:UUID.test(String(pet.id))) || !text(pet.displayName) || !text(pet.speciesLabel)
     || !(pet.breed === undefined || pet.breed === null || text(pet.breed))
     || owner === undefined || service === undefined || veterinarian === undefined || resource === undefined) {
     throw new ClinicAppointmentsResponseError('malformed');
@@ -135,7 +138,8 @@ export function parseClinicAppointmentDetail(
       sourceLabel: schedule.sourceLabel,
     },
     owner,
-    pet: { id: String(pet.id), displayName: pet.displayName, speciesLabel: pet.speciesLabel, breed: typeof pet.breed === 'string' ? pet.breed : null },
+    ...(payload.subjectKind==='GUEST'?{subjectKind:'GUEST' as const,guestContact:{...ownerContact(payload.guestContact)!,phoneVerified:false as const}}:{}),
+    pet: { id:pet.id===null?null:String(pet.id), displayName: pet.displayName, speciesLabel: pet.speciesLabel, breed: typeof pet.breed === 'string' ? pet.breed : null },
     service,
     veterinarian,
     resource,
@@ -158,7 +162,7 @@ export function parseClinicAppointmentsSnapshot(
       || Number(value.aggregateVersion) < 1 || !text(value.statusCode)
       || !record(value.slot) || !timestamp(value.slot.startsAt) || !timestamp(value.slot.endsAt)
       || Date.parse(value.slot.endsAt) <= Date.parse(value.slot.startsAt)
-      || !record(value.pet) || !UUID.test(String(value.pet.id)) || !text(value.pet.name)
+      || !record(value.pet) || !(value.subjectKind==='GUEST'?value.pet.id===null:UUID.test(String(value.pet.id))) || !text(value.pet.name)
       || !text(value.pet.speciesLabel)
       || !(value.service === null || (record(value.service) && text(value.service.displayName)))) {
       throw new ClinicAppointmentsResponseError('malformed');
@@ -171,7 +175,8 @@ export function parseClinicAppointmentsSnapshot(
       aggregateVersion: Number(value.aggregateVersion),
       statusCode: value.statusCode,
       slot: { startsAt: value.slot.startsAt, endsAt: value.slot.endsAt },
-      pet: { id: String(value.pet.id), name: value.pet.name, speciesLabel: value.pet.speciesLabel },
+      ...(value.subjectKind==='GUEST'?{subjectKind:'GUEST' as const}:{}),
+      pet: { id:value.pet.id===null?null:String(value.pet.id), name: value.pet.name, speciesLabel: value.pet.speciesLabel },
       service: value.service === null ? null : { displayName: value.service.displayName as string },
     };
   });
@@ -218,3 +223,5 @@ export async function getClinicAppointmentDetail(input: {
   const payload: unknown = await response.json().catch(() => null);
   return parseClinicAppointmentDetail(payload, input);
 }
+
+function validTimezone(value:string){try{new Intl.DateTimeFormat('en',{timeZone:value}).format(0);return true;}catch{return false;}}

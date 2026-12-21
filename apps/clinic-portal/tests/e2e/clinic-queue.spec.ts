@@ -17,7 +17,7 @@ const alternativeSlotC = '99999999-9999-4999-8999-999999999999';
 const serverNow = '2026-06-25T12:00:00.000Z';
 const jwtSecret = 'clinic-e2e-secret-at-least-32-bytes';
 const evidenceDir = process.env.V50_SHELL_EVIDENCE_DIR;
-const mockBackendPort = 3212;
+const mockBackendPort = Number(process.env.CLINIC_PORTAL_MOCK_PORT ?? 3212);
 
 type QueueItem = {
   holdId: string;
@@ -143,13 +143,13 @@ test('renders backend FIFO order and SLA risk state from serverNow', async ({ pa
     await expect(rowFor(page, 'Барс')).toContainText('1');
     await expect(rowFor(page, 'Шарик')).toContainText('2');
     await expect(rowFor(page, 'Марта')).toContainText('3');
-    await expect(rowFor(page, 'Барс')).toContainText('SLA скоро истечёт');
+    await expect(rowFor(page, 'Барс')).toContainText('Ответьте в ближайшее время');
     await expect(rowFor(page, 'Барс')).toContainText('Внимание: срок подтверждения истекает.');
-    await expect(rowFor(page, 'Шарик')).toContainText('SLA в норме');
+    await expect(rowFor(page, 'Шарик')).toContainText('Осталось на ответ');
     await expect(rowFor(page, 'Шарик')).toContainText('Сначала обработайте более раннюю заявку.');
     await expect(rowFor(page, 'Марта')).toContainText('Сначала обработайте более раннюю заявку.');
-    await expect(rowFor(page, 'Барс').getByRole('button', { name: 'Подтвердить' })).toBeEnabled();
-    await expect(rowFor(page, 'Шарик').getByRole('button', { name: 'Ожидает очередь' })).toBeDisabled();
+    await expect((await queueAction(page, 'Барс')).getByRole('button', { name: 'Подтвердить' })).toBeEnabled();
+    await expect((await queueAction(page, 'Шарик')).getByRole('button', { name: 'Ожидает очередь' })).toBeDisabled();
     if (evidenceDir) await page.screenshot({ path: `${evidenceDir}/portal-queue-desktop.png`, fullPage: true });
   });
 });
@@ -160,11 +160,11 @@ test('keeps an expired-but-not-transitioned MANUAL_CONFIRM_PENDING fixture in au
   await page.goto(`/clinics/${clinicId}/locations/${locationId}/queue`);
 
   await expect(rowFor(page, 'Барс')).toContainText('1');
-  await expect(rowFor(page, 'Барс')).toContainText('SLA просрочен');
+  await expect(rowFor(page, 'Барс')).toContainText('Срок ответа истёк');
   await expect(rowFor(page, 'Барс')).toContainText('Срок ответа истёк. Обновите очередь, чтобы проверить статус.');
-  await expect(rowFor(page, 'Барс').getByRole('button', { name: 'Недоступно' })).toBeDisabled();
+  await expect((await queueAction(page, 'Барс')).getByRole('button', { name: 'Недоступно' })).toBeDisabled();
   await expect(rowFor(page, 'Шарик')).toContainText('2');
-  await expect(rowFor(page, 'Шарик').getByRole('button', { name: 'Ожидает очередь' })).toBeDisabled();
+  await expect((await queueAction(page, 'Шарик')).getByRole('button', { name: 'Ожидает очередь' })).toBeDisabled();
 });
 
 test('presents not-applicable and unknown SLA explicitly without relying on color', async ({ page, context, baseURL }) => {
@@ -175,8 +175,8 @@ test('presents not-applicable and unknown SLA explicitly without relying on colo
   await addClinicSession(context, baseURL);
   await page.goto(`/clinics/${clinicId}/locations/${locationId}/queue`);
 
-  await expect(rowFor(page, 'Без SLA')).toContainText('SLA не применим');
-  await expect(rowFor(page, 'Неизвестный SLA')).toContainText('SLA неизвестен');
+  await expect(rowFor(page, 'Без SLA')).toContainText('Срок ответа не задан');
+  await expect(rowFor(page, 'Неизвестный SLA')).toContainText('Не удалось получить срок ответа');
 });
 
 test('uses one shared UI clock, preserves row order locally and accepts authoritative clock correction', async ({ page, context, baseURL }) => {
@@ -185,7 +185,7 @@ test('uses one shared UI clock, preserves row order locally and accepts authorit
   await page.goto(`/clinics/${clinicId}/locations/${locationId}/queue`);
 
   await page.waitForTimeout(2_100);
-  await expect(rowFor(page, 'Барс')).toContainText('SLA просрочен');
+  await expect(rowFor(page, 'Барс')).toContainText('Срок ответа истёк');
   await expect(rowFor(page, 'Барс')).toContainText('1');
   await expect(rowFor(page, 'Шарик')).toContainText('2');
 
@@ -198,9 +198,10 @@ test('uses one shared UI clock, preserves row order locally and accepts authorit
       body: JSON.stringify({ clinicId, locationId, serverNow: '2026-06-25T12:09:00.000Z', items }),
     });
   });
+  if(await page.getByRole('dialog').count())await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Обновить' }).click();
   await expect.poll(() => correctedReads).toBe(1);
-  await expect(rowFor(page, 'Шарик')).toContainText('SLA скоро истечёт');
+  await expect(rowFor(page, 'Шарик')).toContainText('Ответьте в ближайшее время');
   await expect(rowFor(page, 'Барс')).toContainText('1');
 });
 
@@ -219,17 +220,17 @@ test('recomputes SLA immediately when a hidden tab becomes visible', async ({ pa
     (window as any).__queueVisibility = 'visible';
     document.dispatchEvent(new Event('visibilitychange'));
   });
-  await expect(rowFor(page, 'Барс')).toContainText('SLA просрочен');
+  await expect(rowFor(page, 'Барс')).toContainText('Срок ответа истёк');
 });
 
 test('confirms the first actionable hold and refreshes authoritative queue', async ({ page, context, baseURL }, testInfo) => {
   await addClinicSession(context, baseURL);
   await uiStep(page, testInfo, 'Открыть очередь с первой actionable заявкой', () => page.goto(`/clinics/${clinicId}/locations/${locationId}/queue`));
 
-  await uiStep(page, testInfo, 'Подтвердить первую заявку', () => rowFor(page, 'Барс').getByRole('button', { name: 'Подтвердить' }).click());
+  await uiStep(page, testInfo, 'Подтвердить первую заявку', async () => (await queueAction(page, 'Барс')).getByRole('button', { name: 'Подтвердить' }).click());
 
   await uiStep(page, testInfo, 'Проверить обновлённую authoritative очередь', async () => {
-    await expect(page.getByRole('status')).toContainText('Запись подтверждена. Очередь обновлена.');
+    await expect(page.getByRole('status').first()).toContainText('Запись подтверждена. Очередь обновлена.');
     await expect(rowFor(page, 'Барс')).toHaveCount(0);
     await expect(rowFor(page, 'Шарик')).toContainText('1');
     expect(confirmRequests).toEqual([{ holdId: holdA, ifMatch: '1', idempotencyKey: expect.any(String) }]);
@@ -240,14 +241,14 @@ test('confirms the first actionable hold and refreshes authoritative queue', asy
 test('declines with a required reason and refreshes the authoritative queue', async ({ page, context, baseURL }) => {
   await addClinicSession(context, baseURL);
   await page.goto(`/clinics/${clinicId}/locations/${locationId}/queue`);
-  await rowFor(page, 'Барс').getByRole('button', { name: 'Отклонить' }).click();
+  await (await queueAction(page, 'Барс')).getByRole('button', { name: 'Отклонить' }).click();
   const dialog = page.getByRole('dialog', { name: 'Отклонить заявку' });
   const submit = dialog.getByRole('button', { name: 'Отклонить заявку' });
   await expect(submit).toBeDisabled();
   await dialog.getByLabel('Причина отклонения').fill('Врач недоступен в выбранное время');
   if (evidenceDir) await page.screenshot({ path: `${evidenceDir}/portal-decline-dialog.png`, fullPage: true });
   await submit.click();
-  await expect(page.getByRole('status')).toContainText('Заявка отклонена, слот освобождён. Очередь обновлена.');
+  await expect(page.getByRole('status').first()).toContainText('Заявка отклонена, слот освобождён. Очередь обновлена.');
   await expect(rowFor(page, 'Барс')).toHaveCount(0);
   expect(declineRequests).toEqual([{
     holdId: holdA,
@@ -260,11 +261,11 @@ test('declines with a required reason and refreshes the authoritative queue', as
 test('requests notes once and keeps the authoritative updated row', async ({ page, context, baseURL }) => {
   await addClinicSession(context, baseURL);
   await page.goto(`/clinics/${clinicId}/locations/${locationId}/queue`);
-  await rowFor(page, 'Барс').getByRole('button', { name: 'Уточнения' }).click();
+  await (await queueAction(page, 'Барс')).getByRole('button', { name: 'Уточнения' }).click();
   const dialog = page.getByRole('dialog', { name: 'Запросить уточнения' });
   await dialog.getByLabel('Что нужно уточнить у владельца').fill('Подтвердите дату вакцинации');
   await dialog.getByRole('button', { name: 'Запросить' }).click();
-  await expect(page.getByRole('status')).toContainText('Запрос уточнений отправлен владельцу. Очередь обновлена.');
+  await expect(page.getByRole('status').first()).toContainText('Запрос уточнений отправлен владельцу. Очередь обновлена.');
   await expect(rowFor(page, 'Барс')).toContainText('Запрошены уточнения');
   expect(notesRequests).toEqual([{
     holdId: holdA,
@@ -278,19 +279,23 @@ test('keeps the last snapshot visibly degraded and recovers without overlapping 
   await addClinicSession(context, baseURL);
   await page.goto(`/clinics/${clinicId}/locations/${locationId}/queue`);
   queueFailures = 1;
+  if(await page.getByRole('dialog').count())await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Обновить' }).click();
   await expect(page.getByText(/Нет соединения · данные на/)).toBeVisible();
   await expect(rowFor(page, 'Барс')).toBeVisible();
-  await expect(rowFor(page, 'Барс').getByRole('button', { name: 'Ожидает очередь' })).toBeDisabled();
+  await expect((await queueAction(page, 'Барс')).getByRole('button', { name: 'Ожидает очередь' })).toBeDisabled();
   if (evidenceDir) await page.screenshot({ path: `${evidenceDir}/portal-queue-degraded.png`, fullPage: true });
+  if(await page.getByRole('dialog').count())await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Обновить' }).click();
   await expect(page.getByText('Синхронизировано')).toBeVisible();
-  await expect(rowFor(page, 'Барс').getByRole('button', { name: 'Подтвердить' })).toBeEnabled();
+  await expect((await queueAction(page, 'Барс')).getByRole('button', { name: 'Подтвердить' })).toBeEnabled();
 
   const readsBeforePending = queueReads;
   holdQueueResponse = true;
+  if(await page.getByRole('dialog').count())await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Обновить' }).click();
   await expect.poll(() => queueReads).toBe(readsBeforePending + 1);
+  if(await page.getByRole('dialog').count())await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Обновить' }).click();
   await page.waitForTimeout(100);
   expect(queueReads).toBe(readsBeforePending + 1);
@@ -314,11 +319,12 @@ test('queues an authoritative readback behind a stale in-flight poll after comma
     }
     await route.continue();
   });
+  if(await page.getByRole('dialog').count())await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Обновить' }).click();
   await expect.poll(() => routeReads).toBe(1);
-  await rowFor(page, 'Барс').getByRole('button', { name: 'Подтвердить' }).click();
+  await (await queueAction(page, 'Барс')).getByRole('button', { name: 'Подтвердить' }).click();
   await expect.poll(() => confirmRequests.length).toBe(1);
-  await expect(page.getByRole('status')).toContainText('Запись подтверждена. Очередь обновлена.');
+  await expect(page.getByRole('status').first()).toContainText('Запись подтверждена. Очередь обновлена.');
   releaseStale?.();
   await expect.poll(() => routeReads).toBe(2);
   await expect.poll(() => queueReads).toBe(readsBefore + 1);
@@ -358,11 +364,13 @@ test('rejects malformed, wrong-scope and duplicate queue payloads without replac
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(payloads.shift()) });
   });
   for (let attempt = 0; attempt < 4; attempt += 1) {
-    await page.getByRole('button', { name: 'Обновить' }).click();
+    if(await page.getByRole('dialog').count())await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Обновить' }).click();
     await expect(page.getByText(/Нет соединения · данные на/)).toBeVisible();
     await expect(rowFor(page, 'Барс')).toBeVisible();
   }
   await page.unroute('**/api/clinic/**/booking-queue');
+  if(await page.getByRole('dialog').count())await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Обновить' }).click();
   await expect(page.getByText('Синхронизировано')).toBeVisible();
 });
@@ -375,10 +383,14 @@ test(`handles ${mode} safely and applies the idempotency policy on explicit retr
   confirmMode = mode;
   await addClinicSession(context, baseURL);
   await page.goto(`/clinics/${clinicId}/locations/${locationId}/queue`);
-  await rowFor(page, 'Барс').getByRole('button', { name: 'Подтвердить' }).click();
-  await expect(page.getByRole('status')).toContainText(message);
+  await (await queueAction(page, 'Барс')).getByRole('button', { name: 'Подтвердить' }).click();
+  if(mode==='denied-once'){
+    await expect(page.getByText('Доступ к заявкам утрачен. Защищённые данные скрыты.',{exact:true})).toBeVisible();
+    await expect(rowFor(page,'Барс')).toHaveCount(0);expect(confirmRequests).toHaveLength(1);
+    await page.reload();
+  }else await expect(page.getByRole('status').first()).toContainText(message);
   await expect(rowFor(page, 'Барс')).toBeVisible();
-  await rowFor(page, 'Барс').getByRole('button', { name: 'Подтвердить' }).click();
+  await (await queueAction(page, 'Барс')).getByRole('button', { name: 'Подтвердить' }).click();
   await expect(rowFor(page, 'Барс')).toHaveCount(0);
   expect(confirmRequests).toHaveLength(2);
   if (reusesKey) expect(confirmRequests[1].idempotencyKey).toBe(confirmRequests[0].idempotencyKey);
@@ -390,24 +402,28 @@ test('keeps critical queue actions keyboard-accessible at tablet width', async (
   await page.setViewportSize({ width: 768, height: 900 });
   await addClinicSession(context, baseURL);
   await page.goto(`/clinics/${clinicId}/locations/${locationId}/queue`);
-  const confirm = rowFor(page, 'Барс').getByRole('button', { name: 'Подтвердить' });
+  const row=rowFor(page,'Барс');
+  const dimensions=await row.locator('td').evaluateAll(cells=>cells.map(cell=>cell.getBoundingClientRect().width));
+  expect(dimensions.every(width=>width>=150)).toBe(true);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  const confirm = (await queueAction(page, 'Барс')).getByRole('button', { name: 'Подтвердить' });
   await confirm.scrollIntoViewIfNeeded();
   await confirm.focus();
   await expect(confirm).toBeFocused();
   if (evidenceDir) await page.screenshot({ path: `${evidenceDir}/portal-queue-tablet.png`, fullPage: true });
   await page.keyboard.press('Enter');
-  await expect(page.getByRole('status')).toContainText('Запись подтверждена. Очередь обновлена.');
+  await expect(page.getByRole('status').first()).toContainText('Запись подтверждена. Очередь обновлена.');
   expect(confirmRequests).toHaveLength(1);
 });
 
 test('proposes an alternative with version fencing and removes the row after authoritative readback', async ({ page, context, baseURL }) => {
   await addClinicSession(context, baseURL);
   await page.goto(`/clinics/${clinicId}/locations/${locationId}/queue`);
-  await rowFor(page, 'Барс').getByRole('button', { name: 'Другое время' }).click();
+  await (await queueAction(page, 'Барс')).getByRole('button', { name: 'Другое время' }).click();
   const dialog = page.getByRole('dialog', { name: 'Предложить другое время' });
   await dialog.getByTestId(`alternative-slot-${alternativeSlotA}`).click();
   await dialog.getByRole('button', { name: 'Предложить' }).click();
-  await expect(page.getByRole('status')).toContainText('Альтернативное время отправлено владельцу.');
+  await expect(page.getByRole('status').first()).toContainText('Альтернативное время отправлено владельцу.');
   await expect(rowFor(page, 'Барс')).toHaveCount(0);
   expect(alternativeRequests).toEqual([{
     holdId: holdA,
@@ -422,17 +438,17 @@ test('refreshes queue after retryable confirm conflict without fencing the row',
   await addClinicSession(context, baseURL);
   await uiStep(page, testInfo, 'Открыть очередь перед retryable conflict', () => page.goto(`/clinics/${clinicId}/locations/${locationId}/queue`));
 
-  await uiStep(page, testInfo, 'Получить retryable conflict при подтверждении', () => rowFor(page, 'Барс').getByRole('button', { name: 'Подтвердить' }).click());
+  await uiStep(page, testInfo, 'Получить retryable conflict при подтверждении', async () => (await queueAction(page, 'Барс')).getByRole('button', { name: 'Подтвердить' }).click());
 
   await uiStep(page, testInfo, 'Проверить refresh без fencing строки', async () => {
-    await expect(page.getByRole('status')).toContainText('Обновляем состояние заявки.');
-    await expect(rowFor(page, 'Барс').getByRole('button', { name: 'Подтвердить' })).toBeEnabled();
+    await expect(page.getByRole('status').first()).toContainText('Обновляем состояние заявки.');
+    await expect((await queueAction(page, 'Барс')).getByRole('button', { name: 'Подтвердить' })).toBeEnabled();
     expect(confirmRequests).toEqual([{ holdId: holdA, ifMatch: '1', idempotencyKey: expect.any(String) }]);
     expect(queueReads).toBeGreaterThanOrEqual(2);
     if (evidenceDir) await page.screenshot({ path: `${evidenceDir}/portal-stale-conflict.png`, fullPage: true });
   });
 
-  await rowFor(page, 'Барс').getByRole('button', { name: 'Подтвердить' }).click();
+  await (await queueAction(page, 'Барс')).getByRole('button', { name: 'Подтвердить' }).click();
   await expect.poll(() => confirmRequests.length).toBe(2);
   expect(confirmRequests[1].idempotencyKey).not.toBe(confirmRequests[0].idempotencyKey);
 });
@@ -442,7 +458,7 @@ test('groups alternative slots by date and preserves selection after retryable c
   await addClinicSession(context, baseURL);
   await uiStep(page, testInfo, 'Открыть очередь для альтернативного времени', () => page.goto(`/clinics/${clinicId}/locations/${locationId}/queue`));
 
-  await uiStep(page, testInfo, 'Открыть drawer альтернативного времени', () => rowFor(page, 'Барс').getByRole('button', { name: 'Другое время' }).click());
+  await uiStep(page, testInfo, 'Открыть drawer альтернативного времени', async () => (await queueAction(page, 'Барс')).getByRole('button', { name: 'Другое время' }).click());
 
   const dialog = page.getByRole('dialog', { name: 'Предложить другое время' });
   await uiStep(page, testInfo, 'Проверить группировку слотов по датам', async () => {
@@ -473,6 +489,23 @@ test('groups alternative slots by date and preserves selection after retryable c
     }]);
   });
 });
+
+test('labels fallback UTC in the queue and decision when clinic timezone is unavailable',async({page,context,baseURL})=>{
+ await addClinicSession(context,baseURL);await page.goto(`/clinics/${clinicId}/locations/${locationId}/queue`);
+ await expect(page.getByText('Часовой пояс филиала недоступен · время показано в UTC',{exact:true}).first()).toBeVisible();
+ await expect(page.getByRole('columnheader',{name:'Визит · UTC',exact:true})).toBeVisible();
+ await queueAction(page,'Барс');await expect(page.getByRole('dialog').getByRole('heading',{level:3})).toContainText('UTC');
+ await page.keyboard.press('Escape');await expect(page.getByRole('dialog')).toHaveCount(0);
+});
+
+async function queueAction(page:Page,petName:string){
+ const row=rowFor(page,petName);
+ if(!await row.getByRole('dialog').isVisible()){
+  if(await page.getByRole('dialog').count())await page.keyboard.press('Escape');
+  await row.getByRole('button',{name:'Решить заявку →',exact:true}).click();
+ }
+ return row;
+}
 
 function rowFor(page: Page, petName: string) {
   return page.getByRole('row').filter({ hasText: petName });
@@ -745,3 +778,8 @@ function item(input: {
     },
   };
 }
+
+test('request details preserve keyboard focus through Escape and explicit close',async({page,context,baseURL})=>{
+ await addClinicSession(context,baseURL);await page.goto(`/clinics/${clinicId}/locations/${locationId}/queue`);
+ const trigger=page.getByRole('button',{name:'Решить заявку →',exact:true}).first();await trigger.click();const dialog=page.getByRole('dialog');await expect(dialog).toBeVisible();await expect(dialog.getByRole('heading',{level:2})).toBeFocused();await page.keyboard.press('Tab');await expect(dialog.getByRole('button',{name:'К списку заявок',exact:true})).toBeFocused();await page.keyboard.press('Escape');await expect(dialog).toHaveCount(0);await expect(trigger).toBeFocused();await page.keyboard.press('Enter');await expect(dialog).toBeVisible();await dialog.getByRole('button',{name:'К списку заявок',exact:true}).click();await expect(dialog).toHaveCount(0);await expect(trigger).toBeFocused();
+});

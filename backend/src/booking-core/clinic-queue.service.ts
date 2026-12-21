@@ -14,7 +14,9 @@ interface ManualConfirmationQueueRow {
   slot_id: string;
   slot_starts_at: Date;
   slot_ends_at: Date;
-  pet_id: string;
+  pet_id:string|null;
+  subject_kind?:'OWNER'|'GUEST';
+  guest_contact_name?:string|null;guest_contact_phone?:string|null;
   pet_name: string;
   pet_species: string;
   service_name: string | null;
@@ -38,13 +40,15 @@ interface HoldAuditTrailRow {
 }
 
 export interface ManualConfirmationQueueItem {
+  subjectKind?:'GUEST';
+  guestContact?:{displayName:string|null;phone:string|null;phoneVerified:false};
   holdId: string;
   version: number;
   holdExpiresAt: string;
   manualConfirmPendingAt: string;
   confirmationSlaExpiresAt: string;
   slot: { id: string; startsAt: string; endsAt: string };
-  pet: { id: string; name: string; species: string };
+  pet: { id: string|null; name: string; species: string };
   service: { displayName: string } | null;
   latestAudit: {
     action: string;
@@ -110,14 +114,16 @@ export class ClinicQueueService {
                h.state_changed_at AS manual_confirm_pending_at,
                h.confirmation_sla_expires_at,
                s.id AS slot_id, s.starts_at AS slot_starts_at, s.ends_at AS slot_ends_at,
-               p.id AS pet_id, p.name AS pet_name, p.species AS pet_species,
+               p.id AS pet_id,COALESCE(p.name,guest.pet_name,'Питомец гостя') AS pet_name,COALESCE(p.species,guest.pet_species,'UNKNOWN') AS pet_species,
+               h.subject_kind,guest.contact_name AS guest_contact_name,guest.contact_phone AS guest_contact_phone,
                cs.display_name AS service_name,
                audit.action AS latest_audit_action,
                audit.occurred_at AS latest_audit_at,
                audit.actor_type AS latest_audit_actor_type
         FROM booking_schema.booking_holds h
         JOIN clinic_schema.appointment_slots s ON s.id = h.slot_id
-        JOIN pet_schema.pets p ON p.id = h.pet_id
+        LEFT JOIN pet_schema.pets p ON p.id=h.pet_id
+        LEFT JOIN booking_schema.guest_booking_contexts guest ON guest.id=h.guest_context_id
         LEFT JOIN clinic_schema.clinic_services cs ON cs.id = s.service_id
         LEFT JOIN LATERAL (
           SELECT action, occurred_at, actor_type
@@ -215,6 +221,7 @@ export class ClinicQueueService {
 
   private toItem(row: ManualConfirmationQueueRow): ManualConfirmationQueueItem {
     return {
+      ...(row.subject_kind==='GUEST'?{subjectKind:'GUEST' as const,guestContact:{displayName:row.guest_contact_name??null,phone:row.guest_contact_phone??null,phoneVerified:false as const}}:{}),
       holdId: row.hold_id,
       version: row.hold_version,
       holdExpiresAt: row.hold_expires_at.toISOString(),

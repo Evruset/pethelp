@@ -43,7 +43,7 @@ export class VeterinarianVisitReadController {
   @ApiOkResponse({ description: 'A confirmed or completed visit in the scoped clinic location.',schema:{type:'object',additionalProperties:false,
     required:['holdId','clinicId','locationId','scheduledStart','scheduledEnd','status','petDisplayName','species','visitId','appointmentId'],properties:{
       holdId:{type:'string',format:'uuid'},clinicId:{type:'string',format:'uuid'},locationId:{type:'string',format:'uuid'},appointmentId:{type:'string',format:'uuid'},visitId:{type:'string',format:'uuid',nullable:true},
-      scheduledStart:{type:'string',format:'date-time'},scheduledEnd:{type:'string',format:'date-time'},status:{type:'string',enum:['CONFIRMED','COMPLETED']},petDisplayName:{type:'string'},species:{type:'string'},
+      scheduledStart:{type:'string',format:'date-time'},scheduledEnd:{type:'string',format:'date-time'},status:{type:'string',enum:['CONFIRMED','IN_PROGRESS','COMPLETED','INCOMPLETE','NO_SHOW']},petDisplayName:{type:'string'},species:{type:'string'},clinicalWorkflow:{type:'object',additionalProperties:false,required:['petId','assignmentGeneration','visitVersion'],properties:{petId:{type:'string',format:'uuid'},assignmentGeneration:{type:'integer',minimum:1},visitVersion:{type:'integer',nullable:true}}},
     }}})
   @ApiForbiddenResponse({ description: 'Normalized authorization or resource denial.' })
   async detail(

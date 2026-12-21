@@ -54,3 +54,5 @@ describe("availability api", () => {
     ),
   );
 });
+
+it('accepts known backend confirmation modes and rejects invented modes',()=>{for(const confirmationMode of ['MANUAL_REQUEST','AUTO_CONFIRM_PUBLISHED_SLOT'])expect(parseAvailability({...payload,confirmationMode}).confirmationMode).toBe(confirmationMode);expect(()=>parseAvailability({...payload,confirmationMode:'IMMEDIATE'})).toThrow();});

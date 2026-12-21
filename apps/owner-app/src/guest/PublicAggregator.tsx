@@ -1,0 +1,56 @@
+import {type HomeRegion} from './public-home-data';
+import {PublicSearchResults,type ResultKind} from './PublicSearchResults';
+import {DiscoveryHome} from './DiscoveryHome';
+import type {OwnerIconName} from '@/ui/OwnerLayout';
+import {ClinicVisual,OwnerArtwork} from '@/ui/OwnerArtwork';
+import {useQuery} from '@tanstack/react-query';
+import {clinicCatalogApi} from '@/clinics/clinic-catalog-api';
+import {clinicName} from '@/ui/product-display';
+import {useEffect,useState} from 'react';
+import {Platform,Text,View} from 'react-native';
+import {useSession} from '@/session/SessionProvider';
+import {useAuthJourney} from '@/auth/AuthJourneyProvider';
+import AuthEntryScreen from '@/auth/AuthEntryScreen';
+import {Button,Field,Screen} from '@/ui/primitives';
+import {useOwnerViewport,OwnerColumns,OwnerSection,OwnerNavigationProvider} from '@/ui/OwnerLayout';
+import {designTokens as d} from '@/ui/owner-theme';
+import {ServiceDiscoveryScreen,type ServiceIntent} from '@/clinics/ServiceDiscoveryScreen';
+import {ClinicCatalogScreen} from '@/clinics/ClinicCatalogScreen';
+import {ClinicServiceScreen} from '@/clinics/ClinicServiceScreen';
+import {AvailabilityScreen} from '@/clinics/AvailabilityScreen';
+import type {ClinicCatalogHandoff} from '@/clinics/clinic-catalog-api';
+import type {ClinicServiceHandoff} from '@/clinics/clinic-service-api';
+import type {AvailabilityHandoff} from '@/clinics/availability-api';
+import {GuestBookingScreen,type GuestDraft} from './GuestBookingScreen';
+import {GuestReceiptScreen} from './GuestReceiptScreen';
+import {readGuestReceipts} from './guest-receipt-store';
+import type {GuestReceipt} from './guest-api';
+type Step='home'|'results'|'services'|'catalog'|'clinic'|'availability'|'review'|'receipt';
+export function PublicAggregator({onOwnerHome,initialView}:{onOwnerHome?:()=>void;initialView?:'clinics'|'services'}={}){
+ const {width}=useOwnerViewport();
+ const {status}=useSession();const auth=useAuthJourney();const [step,setStep]=useState<Step>(initialView==='clinics'?'results':initialView==='services'?'services':'home');
+ const [clinicOrigin,setClinicOrigin]=useState<'home'|'results'|'catalog'>('catalog');
+ const [resultKind,setResultKind]=useState<ResultKind>(initialView==='clinics'?'clinics':'all');
+ const [homeRegion,setHomeRegion]=useState<HomeRegion>('all');
+ const [homeCategory,setHomeCategory]=useState<OwnerIconName>();const [homeSearch,setHomeSearch]=useState('');const [intent,setIntent]=useState<ServiceIntent>();const [clinic,setClinic]=useState<ClinicCatalogHandoff>();const [service,setService]=useState<ClinicServiceHandoff>();const [selection,setSelection]=useState<AvailabilityHandoff>();const [draft,setDraft]=useState<GuestDraft>();const [resultReceipt,setResultReceipt]=useState<GuestReceipt>();const [hasReceipts,setHasReceipts]=useState(false);
+ useEffect(()=>{let active=true;void readGuestReceipts().then(rows=>{if(active)setHasReceipts(rows.some(r=>r.submission!=='NOT_SENT'));}).catch(()=>{});return()=>{active=false;};},[step]);
+ const featured=useQuery({queryKey:['owner','public','clinic-catalog'],enabled:(step==='home'||step==='results')&&auth.phase==='idle',queryFn:({signal})=>clinicCatalogApi.list(undefined,signal)});
+ const home=()=>setStep('home'),book=()=>{setHomeCategory(undefined);setStep('services');},catalog=()=>setStep('catalog');
+ const directory=()=>{setIntent(undefined);setHomeSearch('');setResultKind('clinics');setStep('results');};
+ const selectIntent=(value:ServiceIntent)=>{if(!value.offers.some(o=>o.clinicId===service?.clinicId&&o.locationId===service?.locationId&&o.serviceId===service?.serviceId)){setService(undefined);setSelection(undefined);}setIntent(value);setStep('catalog');};
+ const openClinic=(value:ClinicCatalogHandoff)=>{setClinicOrigin('results');setIntent(undefined);setClinic(value);setService(undefined);setSelection(undefined);setStep('clinic');};
+ const profile=()=>onOwnerHome?onOwnerHome():auth.start();
+ let content;
+ if(auth.phase!=='idle')content=<AuthEntryScreen/>;
+ else if(step==='results')content=<PublicSearchResults region={homeRegion} search={homeSearch} onSearch={setHomeSearch} kind={resultKind} onKind={setResultKind} onBack={home} onClinic={openClinic} onService={selectIntent}/>;
+ else if(step==='services')content=<ServiceDiscoveryScreen region={homeRegion} initialCategory={homeCategory} initialSearch={homeSearch} publicMode onBack={home} onClinicFirst={Platform.OS==='web'?directory:()=>{setIntent(undefined);catalog();}} onSelect={selectIntent}/>;
+ else if(step==='catalog')content=<ClinicCatalogScreen initialSearch={intent?undefined:homeSearch} publicMode serviceIntent={intent} onClose={intent?book:home} onOpenClinic={value=>{setClinicOrigin('catalog');if(value.clinicId!==clinic?.clinicId||value.locationId!==clinic?.locationId){setService(undefined);setSelection(undefined);}setClinic(value);const offer=intent?.offers.find(o=>o.clinicId===value.clinicId&&o.locationId===value.locationId);if(offer){setService(offer);setStep('availability');}else setStep('clinic');}}/>;
+ else if(step==='clinic'&&clinic)content=<ClinicServiceScreen publicMode clinic={clinic} initialServiceId={service?.clinicId===clinic.clinicId&&service?.locationId===clinic.locationId?service.serviceId:intent?.offers.find(o=>o.clinicId===clinic.clinicId&&o.locationId===clinic.locationId)?.serviceId} onBack={()=>setStep(clinicOrigin)} onContinue={value=>{if(value.serviceId!==service?.serviceId||value.clinicId!==service?.clinicId||value.locationId!==service?.locationId)setSelection(undefined);setService(value);setStep('availability');}}/>;
+ else if(step==='availability'&&service)content=<AvailabilityScreen backLabel={intent?"Назад к клиникам":"Назад к услугам"} publicMode context={service} initialSelection={selection} onSelectionChange={setSelection} onBack={()=>setStep(intent?'catalog':'clinic')} onContinue={value=>{setSelection(value);setStep('review');}}/>;
+ else if(step==='review'&&selection)content=<GuestBookingScreen key={`${selection.slotId}:${selection.expectedSlotVersion}`} context={selection} draft={draft} onDraftChange={setDraft} onBack={()=>setStep('availability')} onConflict={()=>setStep('availability')} onResult={receipt=>{setResultReceipt(receipt);setStep('receipt');}}/>;
+ else if(step==='receipt')content=<GuestReceiptScreen authenticated={status==='authenticated'} receipt={resultReceipt} onBack={home} onHome={home} onRegister={profile}/>;
+ else content=Platform.OS==='web'?<DiscoveryHome region={homeRegion} onRegion={setHomeRegion} onService={selectIntent} profileLabel={status==='authenticated'?'Личный кабинет':'Войти'} onFind={()=>{setIntent(undefined);setResultKind('all');setStep('results');}} search={homeSearch} onSearch={setHomeSearch} onClinics={directory} onServices={book} onCategory={category=>{setHomeCategory(category);setHomeSearch('');setStep('services');}} onLogin={profile} clinics={featured.data?.clinics??[]} loading={featured.isPending} error={featured.isError} onRetry={()=>{void featured.refetch();}} hasReceipts={hasReceipts} onReceipts={()=>{setResultReceipt(undefined);setStep('receipt');}} onClinic={item=>{setClinicOrigin('home');setIntent(undefined);setClinic(item);setService(undefined);setSelection(undefined);setStep('clinic');}}/>:<Screen title="VetHelp"><OwnerColumns primary={<View style={{backgroundColor:d.color.selected,borderRadius:d.radius.panel,padding:d.space.page,gap:d.space.section}}><View style={{flexDirection:width>=1440?'row':'column',alignItems:'center',gap:d.space.section}}><View style={{flexGrow:1,flexShrink:1,flexBasis:'auto',maxWidth:720,gap:d.space.control}}><Text style={{color:d.color.primary,fontSize:d.type.label.size,fontWeight:'600'}}>Клиники и услуги для питомцев</Text><Text accessibilityRole="header" style={{fontSize:d.type.display.size,lineHeight:d.type.display.line,fontWeight:'700',color:d.color.ink}}>Помощь рядом, когда она нужна</Text><Text style={{fontSize:d.type.body.size,lineHeight:d.type.body.line,color:d.color.muted}}>Услуги, клиники и доступное время — без обязательной регистрации.</Text></View>{width>=1440?<OwnerArtwork kind="care" width={260} height={180} decorative priority/>:null}</View><View style={{maxWidth:560,width:'100%'}}><Field label="Название клиники или услуги" value={homeSearch} onChangeText={setHomeSearch} placeholder="Что ищем?"/></View><View style={{flexDirection:'row',flexWrap:'wrap',gap:d.space.control}}><Button label="Найти клинику" onPress={()=>{setIntent(undefined);catalog();}}/><Button label="Выбрать услугу" variant="secondary" onPress={book}/></View></View>} secondary={<View style={{backgroundColor:d.color.surface,padding:d.space.section,borderRadius:d.radius.panel,gap:d.space.component}}><OwnerSection title="Ваш личный кабинет"><Text style={{fontSize:d.type.body.size,lineHeight:d.type.body.line,color:d.color.muted}}>Питомцы, записи и история здоровья в одном месте.</Text><Button label="Войти в личный кабинет" variant="secondary" onPress={profile}/>{hasReceipts?<Button label="Мои гостевые заявки" variant="tertiary" onPress={()=>{setResultReceipt(undefined);setStep('receipt');}}/>:null}</OwnerSection></View>}/>
+ <OwnerSection title="Клиники для онлайн-записи"><View style={{flexDirection:'row',flexWrap:'wrap',gap:d.space.component}}>{!featured.isError&&featured.data?.clinics.slice(0,3).map(item=><View key={item.locationId} style={{minWidth:240,flex:1,maxWidth:560,backgroundColor:d.color.surface,borderWidth:1,borderColor:d.color.border,borderRadius:d.radius.panel,padding:d.space.section,gap:d.space.control}}><ClinicVisual/><Text style={{fontSize:d.type.section.size,lineHeight:d.type.section.line,fontWeight:'600',color:d.color.ink}}>{clinicName(item.name)}</Text><Text style={{fontSize:d.type.label.size,lineHeight:d.type.label.line,color:d.color.muted}}>{item.address}</Text><Button label="Открыть клинику" variant="secondary" onPress={()=>{setIntent(undefined);setClinic({clinicId:item.clinicId,locationId:item.locationId});setService(undefined);setSelection(undefined);setStep('clinic');}}/></View>)}</View>{featured.isError?<Text style={{color:d.color.muted}}>Каталог временно недоступен. Повторите поиск клиники.</Text>:null}</OwnerSection>
+ </Screen>;
+ return <OwnerNavigationProvider value={{area:'portal',onReceipts:hasReceipts?()=>{setResultReceipt(undefined);setStep('receipt');}:undefined,onClinics:Platform.OS==='web'?directory:()=>{setIntent(undefined);catalog();},onServices:book,onLeaveAuth:()=>{if(auth.phase!=='idle')auth.cancel();},discoveryActive:step==='services'?'services':'clinics',profileLabel:status==='authenticated'?'Личный кабинет':'Войти',active:step==='home'?'home':'book',onHome:home,onBook:book,onBookings:()=>{setResultReceipt(undefined);setStep('receipt');},onHealth:profile,onProfile:profile}}>{content}</OwnerNavigationProvider>;
+}

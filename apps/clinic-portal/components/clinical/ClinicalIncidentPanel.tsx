@@ -1,0 +1,14 @@
+'use client';
+import {useCallback,useEffect,useRef,useState} from 'react';
+import {Button} from '@/app/design-system';
+type Metadata={visitId:string;restricted:boolean;restrictionGeneration:number;canReport:boolean;canRestrict:boolean;incidents:Array<{id:string;state:string;restrictionApplied:boolean}>};
+export function ClinicalIncidentPanel({clinicId,locationId,visitId,refresh}:{clinicId:string;locationId:string;visitId:string;refresh():Promise<void>}){
+ const endpoint=`/api/clinic/${clinicId}/locations/${locationId}/visits/${visitId}/clinical-incidents`;
+ const [data,setData]=useState<Metadata|null>(null),[notice,setNotice]=useState(''),[busy,setBusy]=useState(false);
+ const pending=useRef<{body:string;key:string}|null>(null);
+ const load=useCallback(async()=>{setData(null);const r=await fetch(endpoint,{cache:'no-store'});if(!r.ok)return;const d=await r.json();if(d.visitId===visitId&&Number.isSafeInteger(d.restrictionGeneration)&&Array.isArray(d.incidents))setData(d);},[endpoint,visitId]);
+ useEffect(()=>{void load();return()=>{pending.current=null;};},[load]);
+ async function send(action:string){if(busy||!data)return;const body=JSON.stringify({action,expectedGeneration:data.restrictionGeneration,reasonCode:'SUSPECTED_PATIENT_MISMATCH'});if(pending.current&&pending.current.body!==body){setNotice('Повторите исходный запрос и проверьте его результат.');return;}pending.current??={body,key:crypto.randomUUID()};setBusy(true);try{const r=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json','If-Match':'0','Idempotency-Key':pending.current.key},body:pending.current.body});if(!r.ok){if(r.status<500)pending.current=null;throw Error('Действие не подтверждено. Обновите данные и проверьте полномочия.');}const d=await r.json();pending.current=null;setNotice(d.outcome==='RESTRICTION_APPLIED'?'Доступ к заключению ограничен.':'Сообщение зарегистрировано. Ограничение доступа не применялось.');await load();if(d.outcome==='RESTRICTION_APPLIED')await refresh();}catch(e){setNotice(e instanceof Error?e.message:'Ответ не получен. Повторите исходный запрос.');}finally{setBusy(false);}}
+ if(!data)return null;
+ return <section aria-label="Сообщение о возможной ошибке пациента" className="mt-5 grid gap-3 rounded border p-4"><h3 className="font-semibold">Возможная ошибка пациента</h3><p>Сообщение и ограничение доступа — отдельные действия. Исходная запись сохраняется.</p>{data.restricted?<p role="status">Доступ ограничен. Автоматическое снятие ограничения недоступно.</p>:<>{data.canReport?<Button variant="secondary" disabled={busy} onClick={()=>void send('REPORT')}>Только сообщить</Button>:null}{data.canRestrict?<Button variant="secondary" disabled={busy} onClick={()=>void send('REPORT_AND_RESTRICT')}>Сообщить и ограничить доступ</Button>:null}</>}{data.incidents.length?<p>Открытых сообщений: {data.incidents.length}</p>:null}{notice?<p role="status">{notice}</p>:null}</section>;
+}

@@ -4,6 +4,9 @@ export type ClinicCatalogItem = Readonly<{ clinicId: string; locationId: string;
 export type ClinicCatalogHandoff = Readonly<{ clinicId: string; locationId: string }>;
 export type ClinicCatalogSnapshot = Readonly<{ observedAt: string; clinics: ClinicCatalogItem[] }>;
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+// The named Север demo branch is excluded from public presentation by user request.
+// Keep its authenticated test inventory and every other branch unchanged.
+const hiddenPublicLocations=new Set(['93fd4a80-2160-4c9d-b858-9cb2ba33ea3f']);
 
 function parse(value:unknown):ClinicCatalogSnapshot {
   if(!value||typeof value!=='object')throw new Error('INVALID_CLINIC_CATALOG_RESPONSE');
@@ -17,5 +20,5 @@ function parse(value:unknown):ClinicCatalogSnapshot {
   })};
 }
 
-export function createClinicCatalogApi(client:ApiClient=apiClient){return {async list(credential:string,signal?:AbortSignal){return parse(await client.request<unknown>('v1/owner/clinic-catalog',{headers:{Authorization:`Bearer ${credential}`},signal}));}};}
+export function createClinicCatalogApi(client:ApiClient=apiClient){return {async list(credential:string|undefined,signal?:AbortSignal){const snapshot=parse(await client.request<unknown>(credential?'v1/owner/clinic-catalog':'v1/public/clinic-catalog',{headers:credential?{Authorization:`Bearer ${credential}`}:{ },signal}));return credential?snapshot:{...snapshot,clinics:snapshot.clinics.filter(clinic=>!hiddenPublicLocations.has(clinic.locationId))};}};}
 export const clinicCatalogApi=createClinicCatalogApi();

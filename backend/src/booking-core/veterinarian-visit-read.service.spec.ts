@@ -23,9 +23,9 @@ describe('VeterinarianVisitReadService list projection', () => {
     }]);
     expect(access.assertClinicalVisitWorkspaceReadAccess).toHaveBeenCalledWith(expect.anything(), ACTOR, CLINIC, LOCATION);
     const sql = query.mock.calls[0][0] as string;
-    expect(sql).toContain("a.lifecycle_state = 'CONFIRMED'");
-    expect(sql).toContain('a.lifecycle_state IS NULL');
-    expect(sql).toContain('v.id IS NOT NULL');
+    expect(sql).toContain('COALESCE(v.status');
+    expect(sql).toContain('ass.active');
+    expect(sql).toContain("v.status='COMPLETED'");
     expect(sql).toContain('l.clinic_id = $1::uuid');
     expect(sql).toContain('s.clinic_location_id = $2::uuid');
     expect(sql).not.toMatch(/owner_(?:phone|email|name)/);
@@ -47,8 +47,16 @@ describe('VeterinarianVisitReadService detail projection', () => {
       holdId: '00000000-0000-4000-8000-000000000004', status: 'COMPLETED', petDisplayName: 'Milo', appointmentId: '00000000-0000-4000-8000-000000000007',
     });
     await expect(service.detail(CLINIC, LOCATION, '00000000-0000-4000-8000-000000000005', ACTOR)).rejects.toMatchObject({ response: { code: 'CLINIC_SCOPE_MISMATCH' } });
-    expect(query.mock.calls[0][0]).toContain("a.lifecycle_state = 'CONFIRMED'");
-    expect(query.mock.calls[0][0]).toContain('a.lifecycle_state IS NULL');
+    expect(query.mock.calls[0][0]).toContain('COALESCE(v.status');
+    expect(query.mock.calls[0][0]).toContain('ass.active');
     expect(query.mock.calls[0][0]).toContain('h.id = $1::uuid');
   });
+});
+
+describe('Clinical status truthfulness',()=>{
+ it.each(['IN_PROGRESS','INCOMPLETE','COMPLETED','NO_SHOW'])('preserves authoritative %s independently of visit existence',async status=>{
+ const query=jest.fn().mockResolvedValue({rows:[{hold_id:'h',clinic_id:CLINIC,location_id:LOCATION,starts_at:new Date('2026-10-21T10:00:00Z'),ends_at:new Date('2026-10-21T11:00:00Z'),state:status,pet_name:'Synthetic',species:'DOG'}]});
+ const service=new VeterinarianVisitReadService({withTransaction:(f:any)=>f({query})} as never,{assertClinicalVisitWorkspaceReadAccess:async()=>{}} as never);
+ expect((await service.list(CLINIC,LOCATION,ACTOR))[0].status).toBe(status);
+ });
 });

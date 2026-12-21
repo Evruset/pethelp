@@ -1,0 +1,13 @@
+{
+  "name": "vetora-web",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node server.mjs",
+    "verify": "node verify.mjs",
+    "test:catalog": "node --test public-catalog.test.mjs",
+    "test:compare": "node --test public-catalog-compare.test.mjs",
+    "test:experience": "node --test experience.test.mjs",
+    "test:demo": "node --test demo-catalog.test.mjs"
+  }
+}

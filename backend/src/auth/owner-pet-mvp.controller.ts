@@ -1,5 +1,5 @@
 import { BadRequestException, Body, Controller, Get, Headers, NotFoundException, Param, ParseUUIDPipe, Post, Query, UseGuards } from '@nestjs/common';
-import { ApiBadRequestResponse, ApiBearerAuth, ApiBody, ApiConflictResponse, ApiCreatedResponse, ApiHeader, ApiInternalServerErrorResponse, ApiNotFoundResponse, ApiOkResponse, ApiOperation, ApiTags, ApiUnauthorizedResponse } from '@nestjs/swagger';
+import { ApiBadRequestResponse, ApiBearerAuth, ApiBody, ApiConflictResponse, ApiCreatedResponse, ApiHeader, ApiInternalServerErrorResponse, ApiNotFoundResponse, ApiOkResponse, ApiOperation, ApiTags, ApiServiceUnavailableResponse, ApiUnauthorizedResponse } from '@nestjs/swagger';
 import { ApiErrorDto } from '../booking-core/dto/booking-openapi.dto';
 import { SWAGGER_BEARER_AUTH } from '../openapi/openapi';
 import { CurrentUser } from './current-user.decorator';
@@ -19,7 +19,7 @@ export class OwnerPetMvpController {
   list(@CurrentUser() owner: JwtPayload) { return this.pets.listMvp(owner); }
   @Get(':petId') @ApiOkResponse({ type: OwnerPetMvpDto }) @ApiBadRequestResponse({ type: ApiErrorDto }) @ApiUnauthorizedResponse({ type: ApiErrorDto }) @ApiNotFoundResponse({ type: ApiErrorDto }) @ApiInternalServerErrorResponse({ type: ApiErrorDto })
   async read(@CurrentUser() owner: JwtPayload, @Param('petId', new ParseUUIDPipe()) petId: string) { const pet=await this.pets.readMvp(owner,petId); if(!pet)throw new NotFoundException({code:'OWNER_PET_NOT_FOUND',message:'Pet was not found.'}); return pet; }
-  @Get(':petId/diary')
+  @Get(':petId/diary') @ApiServiceUnavailableResponse({description:'Retryable coherent document admission; no partial disclosure',schema:{type:'object',additionalProperties:false,required:['code'],properties:{code:{type:'string',enum:['DOCUMENT_ADMISSION_RETRY']}}}})
   @ApiOperation({ operationId: 'OwnerPet_readDiary', summary: 'Published clinical diary for the current owner pet' })
   @ApiOkResponse({ schema: { type: 'object', additionalProperties: false, required: ['petId', 'entries', 'clinicalEntries', 'page'], properties: {
     petId: { type: 'string', format: 'uuid' },

@@ -1,3 +1,4 @@
+import {clinicalWorkflowConfigured} from './clinical-workflow.service';
 import { HttpStatus, Injectable } from '@nestjs/common';
 import { createHash, randomUUID } from 'node:crypto';
 import type { PoolClient } from 'pg';
@@ -7,8 +8,8 @@ import { DatabaseService } from '../database/database.service';
 import { ClinicEmployeeAccessService } from './clinic-employee-access.service';
 
 interface AppointmentRow {
-  id: string; hold_id: string; owner_id: string; clinic_location_id: string; slot_id: string;
-  status: string; lifecycle_state: string | null; version: number; starts_at: Date; hold_state: string;
+  id: string; hold_id: string; owner_id: string|null; subject_kind: 'OWNER'|'GUEST'; clinic_location_id: string; slot_id: string;
+  status: string; lifecycle_state: string | null; version: number; starts_at: Date; ends_at: Date; hold_state: string;
 }
 
 @Injectable()
@@ -43,6 +44,7 @@ export class AppointmentLifecycleService {
 
   async propose(input: { appointmentId: string; targetSlotId: string; clinicId: string; locationId: string; employee: JwtPayload; expectedVersion: number; expectedTargetSlotVersion: number; idempotencyKey: string; correlationId: string }) {
     return this.command(input, 'propose', async (client, appointment) => {
+      if(appointment.subject_kind==='GUEST')throw new DomainException(409,'GUEST_ACTION_UNSUPPORTED','Guest rescheduling is unavailable');
       if (appointment.lifecycle_state !== 'CONFIRMED' || appointment.status !== 'CONFIRMED' || appointment.hold_state !== 'CONFIRMED') throw DomainErrors.bookingStateConflict();
       const slots = await this.lockSlots(client, [appointment.slot_id, input.targetSlotId]);
       const source = slots.get(appointment.slot_id), target = slots.get(input.targetSlotId);
@@ -65,7 +67,7 @@ export class AppointmentLifecycleService {
     return this.command(input, 'no-show', async (client, appointment) => {
       if (appointment.lifecycle_state !== 'CONFIRMED' || appointment.status !== 'CONFIRMED' || appointment.hold_state !== 'CONFIRMED') throw DomainErrors.bookingStateConflict();
       const now = (await client.query<{ now: Date }>('SELECT clock_timestamp() now')).rows[0].now;
-      if (appointment.starts_at > now) throw DomainErrors.invalidTransition();
+      if ((clinicalWorkflowConfigured()?appointment.ends_at:appointment.starts_at) > now) throw DomainErrors.invalidTransition();
       const updated = (await client.query<{ version: number; no_show_at: Date }>(`
         UPDATE booking_schema.appointments SET status='NO_SHOW',lifecycle_state='NO_SHOW',no_show_at=clock_timestamp(),
           no_show_by_actor_id=$2::uuid,version=version+1,updated_at=clock_timestamp() WHERE id=$1 RETURNING version,no_show_at
@@ -88,6 +90,7 @@ export class AppointmentLifecycleService {
         const replay = await this.acquireIdempotency(client, scope, input.idempotencyKey, fingerprint);
         if (replay) return replay;
         if (appointment.version !== input.expectedVersion) throw DomainErrors.bookingStateConflict();
+        if((await client.query('SELECT id FROM clinical_schema.visits WHERE appointment_id=$1',[appointment.id])).rows[0])throw DomainErrors.invalidTransition();
         const result = await mutate(client, appointment);
         const version = Number(result.aggregateVersion);
         await client.query(`INSERT INTO booking_schema.appointment_events(appointment_id,hold_id,event_type,actor_type,actor_id,correlation_id,payload_json) VALUES($1,$2,$3,'CLINIC_EMPLOYEE',$4,$5,$6::jsonb)`, [appointment.id, appointment.hold_id, `APPOINTMENT_${action.toUpperCase().replace('-', '_')}`, input.employee.sub, input.correlationId, JSON.stringify(result)]);
@@ -104,7 +107,7 @@ export class AppointmentLifecycleService {
   }
 
   private async lockAppointment(client: PoolClient, id: string) {
-    return (await client.query<AppointmentRow>(`SELECT a.id,a.hold_id,a.owner_id,a.clinic_location_id,a.slot_id,a.status,a.lifecycle_state,a.version,s.starts_at,h.state AS hold_state FROM booking_schema.appointments a JOIN booking_schema.booking_holds h ON h.id=a.hold_id JOIN clinic_schema.appointment_slots s ON s.id=a.slot_id WHERE a.id=$1 FOR UPDATE OF h,a`, [id])).rows[0];
+    return (await client.query<AppointmentRow>(`SELECT a.id,a.hold_id,a.owner_id,a.subject_kind,a.clinic_location_id,a.slot_id,a.status,a.lifecycle_state,a.version,s.starts_at,s.ends_at,h.state AS hold_state FROM booking_schema.appointments a JOIN booking_schema.booking_holds h ON h.id=a.hold_id JOIN clinic_schema.appointment_slots s ON s.id=a.slot_id WHERE a.id=$1 FOR UPDATE OF h,a`, [id])).rows[0];
   }
   private async lockSlots(client: PoolClient, ids: string[]) { const r=await client.query<any>(`SELECT id,clinic_location_id,service_id,starts_at,capacity,booked_count,held_count,state,status,version FROM clinic_schema.appointment_slots WHERE id=ANY($1::uuid[]) ORDER BY id FOR UPDATE`, [[...new Set(ids)].sort()]); return new Map<string,any>(r.rows.map((x:any)=>[x.id,x])); }
   private async lockPendingProposal(client: PoolClient, appointmentId: string) { return (await client.query<any>("SELECT * FROM booking_schema.alternative_swap_groups WHERE appointment_id=$1 AND state='PENDING' FOR UPDATE", [appointmentId])).rows[0]; }

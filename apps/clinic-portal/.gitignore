@@ -6,3 +6,5 @@ allure-report/
 allure-results/
 playwright-report/
 test-results/
+
+.next-clinical-workflow-01/

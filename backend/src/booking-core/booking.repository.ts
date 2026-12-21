@@ -17,7 +17,7 @@ export class BookingRepository {
 
   async lockHold(client: PoolClient, holdId: string): Promise<HoldRow | undefined> {
     const result = await client.query<HoldRow>(`
-      SELECT id, slot_id, owner_id, pet_id, state, expires_at,
+      SELECT id,slot_id,owner_id,pet_id,subject_kind,guest_context_id,state,expires_at,
              confirmation_sla_expires_at, alternative_slot_id, alternative_expires_at,
              state_changed_at, version, created_at
       FROM booking_schema.booking_holds

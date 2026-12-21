@@ -1,0 +1,61 @@
+{
+  "active": "packages/design-system/tokens.json",
+  "version": "1.0.0",
+  "canonicalSha256": "0c8727896e7eb418deb0d0751ea2effcda90b6008e5f68060f9490f0a76422ab",
+  "historicalImmutable": [
+    "docs/v50/design-tokens.json",
+    "docs/v51/design-tokens.json",
+    "docs/v50/V50-DESIGN-TOKEN-MAPPING.md"
+  ],
+  "aliases": {
+    "vh-bg": "color-canvas",
+    "vh-surface": "color-surface",
+    "vh-surface-elevated": "color-surface",
+    "vh-text": "color-ink",
+    "vh-muted": "color-muted",
+    "vh-border": "color-border",
+    "vh-primary": "color-primary",
+    "vh-primary-soft": "color-selected",
+    "vh-warning": "color-warning",
+    "vh-warning-bg": "color-warning-surface",
+    "vh-critical": "color-error",
+    "vh-critical-bg": "color-error-surface",
+    "vh-success": "color-success",
+    "vh-shadow": "shadow-card",
+    "vh-shadow-card": "shadow-card",
+    "vh-sidebar-width": "layout-sidebar-clinic",
+    "vh-min-target": "control-minimum",
+    "vh-space-sm": "space-tight",
+    "vh-space-md": "space-control",
+    "vh-space-lg": "space-component",
+    "vh-space-xl": "space-section",
+    "vh-radius-md": "radius-card",
+    "vh-radius-lg": "radius-panel",
+    "vh-motion-fast": "motion-fast",
+    "vh-motion-standard": "motion-standard",
+    "vh-type-body-size": "type-body-size",
+    "vh-type-label-size": "type-label-size",
+    "vh-type-title-size": "type-section-size",
+    "vh-type-caption-size": "type-caption-size",
+    "vh-color-surface-canvas": "color-canvas",
+    "vh-color-surface-default": "color-surface",
+    "vh-color-content-default": "color-ink",
+    "vh-color-content-muted": "color-muted",
+    "vh-color-accent-default": "color-primary",
+    "vh-color-accent-soft": "color-selected",
+    "vh-color-border-default": "color-border",
+    "vh-z-sticky": "z-sticky",
+    "vh-z-overlay": "z-overlay"
+  },
+  "legacyV51": "vh/v51 selectors resolve through vh aliases; no second active tree",
+  "expoLegacySpacing": {
+    "xs": "tight",
+    "sm": "tight",
+    "md": "component",
+    "lg": "component",
+    "xl": "section"
+  },
+  "historicalBreakpoints": {
+    "desktop1121": "active desktop1024; owned rail768; historical evidence unchanged"
+  }
+}

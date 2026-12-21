@@ -1,3 +1,5 @@
+import { publicDoctorPolicyVersion } from './doctor-publication-consent';
+import { BookingPolicyResolver } from '../booking-core/booking-policy.resolver';
 import { Injectable } from '@nestjs/common';
 import { DatabaseService } from '../database/database.service';
 
@@ -37,7 +39,19 @@ type PublicServiceRow = {
   currency: string;
 };
 
+type PublishedServiceRow = {
+  clinic_id: string;
+  clinic_name: string;
+  location_id: string;
+  address: string;
+  service_id: string;
+  service_name: string;
+  price_amount: string;
+  currency: string;
+};
+
 type OwnerClinicServiceRow = {
+  supported_species: string[] | null;
   clinic_id: string;
   clinic_name: string;
   location_id: string;
@@ -51,6 +65,7 @@ type OwnerClinicServiceRow = {
 };
 
 type OwnerAvailabilityRow = {
+  booking_contract_profile: string;
   clinic_name: string;
   service_name: string;
   timezone: string;
@@ -574,13 +589,51 @@ export class PublicCatalogService {
     };
   }
 
+  async searchPublishedServices(query: string) {
+    const terms = query.trim().toLocaleLowerCase('ru-RU').replaceAll('ё', 'е').split(/\s+/);
+    const limit = 50;
+    // Match the public catalog's presentation rule for the excluded Север demo branch.
+    const hiddenLocationId = '93fd4a80-2160-4c9d-b858-9cb2ba33ea3f';
+    const { rows } = await this.database.query<PublishedServiceRow>(`
+      SELECT clinic.id AS clinic_id, clinic.public_name AS clinic_name,
+        location.id AS location_id, location.address,
+        service.id AS service_id, service.display_name AS service_name,
+        service.price_amount::text AS price_amount, service.currency
+      FROM clinic_schema.clinic_services service
+      JOIN clinic_schema.clinic_locations location
+        ON location.id = service.clinic_location_id AND location.status = 'ACTIVE'
+      JOIN clinic_schema.clinics clinic
+        ON clinic.id = location.clinic_id AND clinic.status = 'ACTIVE'
+      WHERE service.active = true
+        AND location.id <> $3::uuid
+        AND service.price_amount IS NOT NULL AND service.currency IS NOT NULL
+        AND NOT EXISTS (
+          SELECT 1
+          FROM unnest($1::text[]) AS term(value)
+          WHERE strpos(translate(lower(service.display_name), 'ё', 'е'), term.value) = 0
+        )
+      ORDER BY service.display_name, clinic.public_name, location.id, service.id
+      LIMIT $2
+    `, [terms, limit + 1, hiddenLocationId]);
+
+    return {
+      hasMore: rows.length > limit,
+      offers: rows.slice(0, limit).map(row => ({
+        clinicId: row.clinic_id, clinicName: row.clinic_name,
+        locationId: row.location_id, address: row.address,
+        serviceId: row.service_id, name: row.service_name,
+        price: { kind: 'INFORMATIONAL' as const, amount: row.price_amount, currency: row.currency.trim() },
+      })),
+    };
+  }
+
   async readOwnerClinicServices(clinicId: string, locationId: string) {
     const result = await this.database.query<OwnerClinicServiceRow>(`
       WITH server_time AS (SELECT clock_timestamp() AS value)
       SELECT clinic.id AS clinic_id, clinic.public_name AS clinic_name,
         location.id AS location_id, location.address, location.phone,
         service.id AS service_id, service.display_name AS service_name,
-        service.price_amount::text AS price_amount, service.currency,
+        service.price_amount::text AS price_amount, service.currency, service.supported_species,
         server_time.value AS server_now
       FROM clinic_schema.clinics clinic
       JOIN clinic_schema.clinic_locations location
@@ -599,7 +652,7 @@ export class PublicCatalogService {
       locationId: first.location_id, name: first.clinic_name,
       address: first.address, phone: first.phone,
       services: result.rows.flatMap((row) => row.service_id && row.service_name && row.price_amount && row.currency
-        ? [{ serviceId: row.service_id, name: row.service_name, price: { kind: 'INFORMATIONAL' as const, amount: row.price_amount, currency: row.currency.trim() } }]
+        ? [{ serviceId: row.service_id, name: row.service_name, supportedSpecies:row.supported_species, price: { kind: 'INFORMATIONAL' as const, amount: row.price_amount, currency: row.currency.trim() } }]
         : []),
     };
   }
@@ -610,7 +663,7 @@ export class PublicCatalogService {
         SELECT clock_timestamp() AS value
       )
       SELECT clinic.public_name AS clinic_name, service.display_name AS service_name,
-        clinic.timezone, server_time.value AS server_now,
+        clinic.booking_contract_profile, clinic.timezone, server_time.value AS server_now,
         server_time.value + interval '14 days' AS horizon_ends_at,
         slot.id AS slot_id, slot.starts_at, slot.ends_at,
         to_char(slot.starts_at AT TIME ZONE clinic.timezone, 'YYYY-MM-DD') AS local_date,
@@ -640,6 +693,7 @@ export class PublicCatalogService {
       observedAt: first.server_now.toISOString(),
       clinicName: first.clinic_name,
       serviceName: first.service_name,
+      confirmationMode: new BookingPolicyResolver().resolve({contractProfile:first.booking_contract_profile,clinicStatus:'ACTIVE',locationStatus:'ACTIVE'}).confirmationMode,
       timezone: first.timezone,
       horizonEndsAt: first.horizon_ends_at.toISOString(),
       slots: result.rows.flatMap((row) => row.slot_id && row.starts_at && row.ends_at && row.local_date && row.local_time && row.version
@@ -704,6 +758,9 @@ export class PublicCatalogService {
     doctorId?: string;
     petContextApplied: boolean;
   }): Promise<PublicBookingSelectionResponse | undefined> {
+    const policyVersion = input.doctorId ? publicDoctorPolicyVersion() : undefined;
+    if (input.doctorId && !policyVersion) return undefined;
+
     const locationResult = await this.database.query<BookingSelectionLocationRow>(`
       SELECT clinic.id AS clinic_id, clinic.public_name AS clinic_name,
              location.id AS location_id, location.address, clinic.timezone,
@@ -753,11 +810,16 @@ export class PublicCatalogService {
           slot.staff_id = $5::uuid
           AND staff.active = true
           AND staff.role = 'VETERINARIAN'
+          ${policyVersion ? `AND EXISTS (
+            SELECT 1 FROM clinic_schema.active_doctor_publication_consents consent
+            WHERE consent.staff_id = staff.id AND consent.location_id = slot.clinic_location_id
+              AND consent.policy_version = $9
+          )` : ''}
         ))
       ORDER BY slot.starts_at ASC, slot.id ASC
       LIMIT $8
     `, [input.locationId, input.from, input.to, input.serviceId ?? null,
-      input.doctorId ?? null, location.timezone, location.server_now, input.limit]);
+      input.doctorId ?? null, location.timezone, location.server_now, input.limit, ...(policyVersion ? [policyVersion] : [])]);
 
     const sourceUpdatedAt = slotResult.rows.reduce<Date | null>((latest, row) =>
       latest === null || row.source_updated_at > latest ? row.source_updated_at : latest, null);
@@ -827,6 +889,11 @@ export class PublicCatalogService {
     limit: number;
     petContextApplied?: boolean;
   }): Promise<PublicDoctorsResponse> {
+    const policyVersion = publicDoctorPolicyVersion();
+    if (!policyVersion) {
+      return { observedAt: new Date().toISOString(), doctors: [], personalization: { applied: input.petContextApplied === true } };
+    }
+
     const result = await this.database.query<PublicDoctorRow>(`
       WITH server_time AS (SELECT clock_timestamp() AS value)
       SELECT
@@ -848,16 +915,22 @@ export class PublicCatalogService {
         ON location.id = staff.clinic_location_id AND location.status = 'ACTIVE'
       JOIN clinic_schema.clinics clinic
         ON clinic.id = location.clinic_id AND clinic.status = 'ACTIVE'
+      JOIN clinic_schema.active_doctor_publication_consents consent
+        ON consent.staff_id = staff.id AND consent.clinic_id = clinic.id
+       AND consent.location_id = location.id AND consent.policy_version = $6
       LEFT JOIN clinic_schema.appointment_slots slot
-        ON slot.staff_id = staff.id
-      LEFT JOIN clinic_schema.clinic_services service
-        ON service.id = slot.service_id AND service.active = true
+        ON slot.staff_id = staff.id AND slot.clinic_location_id = location.id
+       AND EXISTS (
+         SELECT 1 FROM clinic_schema.clinic_services service
+         WHERE service.id = slot.service_id AND service.clinic_location_id = location.id
+           AND service.active AND ($3::text IS NULL OR service.code = $3::text)
+       )
       CROSS JOIN server_time
       WHERE staff.active = true
         AND staff.role = 'VETERINARIAN'
         AND clinic.id = $1::uuid
         AND ($2::uuid IS NULL OR location.id = $2::uuid)
-        AND ($3::text IS NULL OR service.code = $3::text)
+        AND ($3::text IS NULL OR slot.id IS NOT NULL)
         AND ($4::uuid IS NULL OR staff.id = $4::uuid)
       GROUP BY staff.id, staff.display_name, clinic.id, clinic.public_name,
                location.id, location.address, server_time.value
@@ -869,6 +942,7 @@ export class PublicCatalogService {
       input.serviceCode?.trim().toUpperCase() || null,
       input.doctorId ?? null,
       input.limit,
+      policyVersion,
     ]);
     return {
       observedAt: result.rows[0]?.server_now.toISOString() ?? new Date().toISOString(),
@@ -878,6 +952,9 @@ export class PublicCatalogService {
   }
 
   async readDoctor(doctorId: string): Promise<PublicDoctorSummary | undefined> {
+    const policyVersion = publicDoctorPolicyVersion();
+    if (!policyVersion) return undefined;
+
     const result = await this.database.query<PublicDoctorRow>(`
       WITH server_time AS (SELECT clock_timestamp() AS value)
       SELECT
@@ -895,13 +972,21 @@ export class PublicCatalogService {
         ON location.id = staff.clinic_location_id AND location.status = 'ACTIVE'
       JOIN clinic_schema.clinics clinic
         ON clinic.id = location.clinic_id AND clinic.status = 'ACTIVE'
-      LEFT JOIN clinic_schema.appointment_slots slot ON slot.staff_id = staff.id
+      JOIN clinic_schema.active_doctor_publication_consents consent
+        ON consent.staff_id = staff.id AND consent.clinic_id = clinic.id
+       AND consent.location_id = location.id AND consent.policy_version = $2
+      LEFT JOIN clinic_schema.appointment_slots slot
+        ON slot.staff_id = staff.id AND slot.clinic_location_id = location.id
+       AND EXISTS (
+         SELECT 1 FROM clinic_schema.clinic_services service
+         WHERE service.id = slot.service_id AND service.clinic_location_id = location.id AND service.active
+       )
       CROSS JOIN server_time
       WHERE staff.id = $1::uuid AND staff.active = true AND staff.role = 'VETERINARIAN'
       GROUP BY staff.id, staff.display_name, clinic.id, clinic.public_name,
                location.id, location.address, server_time.value
       LIMIT 1
-    `, [doctorId]);
+    `, [doctorId, policyVersion]);
     return result.rows[0] ? this.toDoctor(result.rows[0]) : undefined;
   }
 

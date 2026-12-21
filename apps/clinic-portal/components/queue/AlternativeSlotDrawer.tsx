@@ -1,6 +1,8 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import {QueueDialog} from './QueueDialog';
+import {journalDayAt} from '@/lib/journal-day';
 import type { ManualConfirmationQueueItem } from '@/lib/api/clinic-queue';
 
 type ClinicSlot = {
@@ -14,23 +16,26 @@ type ClinicSlot = {
 };
 
 type Props = {
+  timezone?:string;
+  serverNow?:string;
+  onAccessLost?:()=>void;
   locationId: string;
   item: ManualConfirmationQueueItem | null;
   onClose: () => void;
-  onProposed: () => Promise<void>;
+  onProposed: (succeeded?:boolean) => Promise<void>;
 };
 
-const formatDateTime = (value: string) => new Intl.DateTimeFormat('ru-RU', {
-  day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit',
+const formatDateTime = (value: string,timeZone='UTC') => new Intl.DateTimeFormat('ru-RU', {
+  day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit',timeZone,
 }).format(new Date(value));
-const formatDate = (value: string) => new Intl.DateTimeFormat('ru-RU', {
-  weekday: 'short', day: '2-digit', month: '2-digit',
+const formatDate = (value: string,timeZone='UTC') => new Intl.DateTimeFormat('ru-RU', {
+  weekday: 'short', day: '2-digit', month: '2-digit',timeZone,
 }).format(new Date(value));
-const formatTime = (value: string) => new Intl.DateTimeFormat('ru-RU', {
-  hour: '2-digit', minute: '2-digit',
+const formatTime = (value: string,timeZone='UTC') => new Intl.DateTimeFormat('ru-RU', {
+  hour: '2-digit', minute: '2-digit',timeZone,
 }).format(new Date(value));
-const dateKey = (value: string) => new Intl.DateTimeFormat('en-CA', {
-  year: 'numeric', month: '2-digit', day: '2-digit',
+const dateKey = (value: string,timeZone='UTC') => new Intl.DateTimeFormat('en-CA', {
+  year: 'numeric', month: '2-digit', day: '2-digit',timeZone,
 }).format(new Date(value));
 
 const remaining = (slot: ClinicSlot) => Number(slot.remaining_capacity ?? slot.capacity - slot.booked_count - slot.held_count);
@@ -44,7 +49,7 @@ function correlationId(): string {
   return next;
 }
 
-export function AlternativeSlotDrawer({ locationId, item, onClose, onProposed }: Props) {
+export function AlternativeSlotDrawer({ locationId, item, onClose, onProposed, timezone='UTC',serverNow,onAccessLost }: Props) {
   const [slots, setSlots] = useState<ClinicSlot[]>([]);
   const [selectedSlotId, setSelectedSlotId] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -58,16 +63,16 @@ export function AlternativeSlotDrawer({ locationId, item, onClose, onProposed }:
   const slotGroups = useMemo(() => {
     const grouped = new Map<string, { key: string; label: string; slots: ClinicSlot[] }>();
     for (const slot of availableSlots) {
-      const key = dateKey(slot.starts_at);
+      const key = journalDayAt(slot.starts_at,timezone);
       const current = grouped.get(key);
       if (current) current.slots.push(slot);
-      else grouped.set(key, { key, label: formatDate(slot.starts_at), slots: [slot] });
+      else grouped.set(key, { key, label: formatDate(slot.starts_at,timezone), slots: [slot] });
     }
     return [...grouped.values()].map((group) => ({
       ...group,
       slots: group.slots.sort((left, right) => Date.parse(left.starts_at) - Date.parse(right.starts_at)),
     }));
-  }, [availableSlots]);
+  }, [availableSlots,timezone]);
   const [activeDateKey, setActiveDateKey] = useState<string | null>(null);
   const selectedSlot = useMemo(
     () => availableSlots.find((slot) => slot.id === selectedSlotId) ?? null,
@@ -81,10 +86,12 @@ export function AlternativeSlotDrawer({ locationId, item, onClose, onProposed }:
     if (!options.preserveError) setError(null);
     try {
       const url = new URL(`/api/clinic/locations/${locationId}/slots`, window.location.origin);
-      url.searchParams.set('from', new Date().toISOString());
-      url.searchParams.set('to', new Date(Date.now() + 14 * 24 * 60 * 60 * 1000).toISOString());
+      const from=serverNow??new Date().toISOString();
+      url.searchParams.set('from', from);
+      url.searchParams.set('to', new Date(Date.parse(from) + 14 * 24 * 60 * 60 * 1000).toISOString());
       const response = await fetch(url, { cache: 'no-store' });
-      if (response.status === 403) {
+      if (response.status === 401 || response.status === 403) {
+        setSlots([]);if(onAccessLost){onAccessLost();return;}
         window.location.assign('/forbidden');
         return;
       }
@@ -99,7 +106,7 @@ export function AlternativeSlotDrawer({ locationId, item, onClose, onProposed }:
     } finally {
       setLoading(false);
     }
-  }, [item, locationId]);
+  }, [item, locationId,onAccessLost]);
 
   useEffect(() => {
     if (item) void loadSlots();
@@ -137,6 +144,7 @@ export function AlternativeSlotDrawer({ locationId, item, onClose, onProposed }:
         },
         body: JSON.stringify({ newSlotId: selectedSlotId }),
       });
+      if(response.status===401||response.status===403){setSlots([]);onAccessLost?.();if(!onAccessLost)window.location.assign('/forbidden');return;}
       const payload = await response.json().catch(() => null) as { code?: string } | null;
       if (response.ok) {
         await onProposed();
@@ -155,7 +163,7 @@ export function AlternativeSlotDrawer({ locationId, item, onClose, onProposed }:
       }
       if (response.status === 422) {
         setError('Заявка изменилась или истекла. Обновляем очередь.');
-        await onProposed();
+        await onProposed(false);
         return;
       }
       setError('Не удалось предложить другое время.');
@@ -164,12 +172,12 @@ export function AlternativeSlotDrawer({ locationId, item, onClose, onProposed }:
     } finally {
       setSubmitting(false);
     }
-  }, [item, loadSlots, onClose, onProposed, selectedSlotId, submitting]);
+  }, [item, loadSlots, onClose, onProposed, selectedSlotId, submitting,onAccessLost]);
 
   if (!item) return null;
 
   return (
-    <div className="fixed inset-0 z-50" role="dialog" aria-modal="true" aria-labelledby="alternative-title">
+    <QueueDialog labelledBy="alternative-title" busy={submitting} onClose={onClose}>
       <button type="button" aria-label="Close" className="absolute inset-0 bg-slate-950/40" onClick={onClose} />
       <aside className="absolute right-0 top-0 flex h-full w-full max-w-xl flex-col bg-white shadow-2xl">
         <header className="border-b border-slate-200 px-6 py-5">
@@ -182,11 +190,11 @@ export function AlternativeSlotDrawer({ locationId, item, onClose, onProposed }:
           <div className="mt-3 grid gap-3 sm:grid-cols-2">
             <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2">
               <p className="text-xs font-semibold uppercase tracking-wide text-slate-500">Старое время</p>
-              <p className="mt-1 font-medium text-slate-950">{formatDateTime(item.slot.startsAt)}</p>
+              <p className="mt-1 font-medium text-slate-950">{formatDateTime(item.slot.startsAt,timezone)}</p>
             </div>
             <div className="rounded-lg border border-blue-200 bg-blue-50 px-3 py-2">
               <p className="text-xs font-semibold uppercase tracking-wide text-blue-700">Новое время</p>
-              <p className="mt-1 font-medium text-slate-950">{selectedSlot ? formatDateTime(selectedSlot.starts_at) : 'Не выбрано'}</p>
+              <p className="mt-1 font-medium text-slate-950">{selectedSlot ? formatDateTime(selectedSlot.starts_at,timezone) : 'Не выбрано'}</p>
             </div>
           </div>
         </section>
@@ -215,8 +223,8 @@ export function AlternativeSlotDrawer({ locationId, item, onClose, onProposed }:
               <div className="space-y-3">
                 {(activeGroup?.slots ?? []).map((slot) => (
                 <button key={slot.id} type="button" data-testid={`alternative-slot-${slot.id}`} aria-pressed={selectedSlotId === slot.id} onClick={() => setSelectedSlotId(slot.id)} className={`w-full rounded-xl border px-4 py-3 text-left transition focus:outline-none focus:ring-2 focus:ring-blue-600 focus:ring-offset-2 ${selectedSlotId === slot.id ? 'border-blue-600 bg-blue-50' : 'border-slate-200 bg-white hover:bg-slate-50'}`}>
-                  <span className="block text-sm font-semibold text-slate-950">{formatTime(slot.starts_at)}-{formatTime(slot.ends_at)}</span>
-                  <span className="mt-1 block text-xs text-slate-600">{formatDate(slot.starts_at)} · свободно мест: {remaining(slot)}</span>
+                  <span className="block text-sm font-semibold text-slate-950">{formatTime(slot.starts_at,timezone)}-{formatTime(slot.ends_at,timezone)}</span>
+                  <span className="mt-1 block text-xs text-slate-600">{formatDate(slot.starts_at,timezone)} · свободно мест: {remaining(slot)}</span>
                 </button>
                 ))}
               </div>
@@ -231,6 +239,6 @@ export function AlternativeSlotDrawer({ locationId, item, onClose, onProposed }:
           </button>
         </footer>
       </aside>
-    </div>
+    </QueueDialog>
   );
 }

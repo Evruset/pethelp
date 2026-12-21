@@ -1,3 +1,5 @@
+import {documentUnrestrictedSql,lockDocumentDisclosure,documentDisclosureTransaction} from '../booking-core/document-restriction';
+import {ownerClinicalAdmission} from '../booking-core/clinical-restriction';
 import { BadRequestException, ForbiddenException, Injectable, NotFoundException, PreconditionFailedException } from '@nestjs/common';
 import { createHash, createHmac, randomUUID } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
@@ -149,6 +151,7 @@ export type OwnerPetDiaryEntry = {
 };
 
 export type OwnerPetDiaryPage = {
+  restrictedClinicalContent?:boolean;
   petId: string;
   entries: OwnerPetDiaryEntry[];
   clinicalEntries: OwnerPetClinicalDiaryEntry[];
@@ -449,7 +452,9 @@ export class OwnerPetService {
     if (!await this.read(owner, petId)) {
       throw new NotFoundException({ code: 'OWNER_PET_NOT_FOUND', message: 'Pet was not found.' });
     }
-    const result = await this.database.query<{
+    return documentDisclosureTransaction(this.database,async client=>{
+    const admission=await ownerClinicalAdmission(client,owner.sub,petId);
+    const result = await client.query<{
       entry_type: OwnerPetDiaryEntry['type']; source_id: string; occurred_at: Date; ends_at: Date | null;
       title: string; summary: string | null; lifecycle_status: string; download_url: string | null; total_count: string;
     }>(`
@@ -463,7 +468,7 @@ export class OwnerPetService {
           1 AS type_rank
         FROM pet_schema.pet_documents document
         WHERE document.owner_id = $1::uuid AND document.pet_id = $2::uuid
-          AND document.deleted_at IS NULL AND document.doc_type IN ('PASSPORT', 'HISTORY')
+          AND document.deleted_at IS NULL AND document.doc_type IN ('PASSPORT', 'HISTORY') AND ${documentUnrestrictedSql('document')}
         UNION ALL
         SELECT 'VISIT', hold.id::text, slot.starts_at, slot.ends_at,
           COALESCE(service.display_name, 'Визит в клинику'), NULL::text,
@@ -482,7 +487,7 @@ export class OwnerPetService {
         FROM clinical_schema.diary_entries diary
         LEFT JOIN clinical_schema.visit_results result ON result.id = diary.source_result_id AND result.status = 'PUBLISHED'
         LEFT JOIN clinical_schema.visit_result_amendments amendment ON amendment.id = diary.source_amendment_id
-        WHERE diary.owner_id = $1::uuid AND diary.pet_id = $2::uuid
+        WHERE diary.owner_id = $1::uuid AND diary.pet_id = $2::uuid AND diary.visit_id=ANY($5::uuid[])
           AND ((diary.source_result_id IS NOT NULL AND result.id IS NOT NULL)
             OR (diary.source_amendment_id IS NOT NULL AND amendment.id IS NOT NULL))
         UNION ALL
@@ -500,8 +505,9 @@ export class OwnerPetService {
       FROM diary
       ORDER BY occurred_at DESC, type_rank ASC, source_id ASC
       LIMIT $3::integer OFFSET $4::integer
-    `, [owner.sub, petId, limit, offset]);
-    const clinical = await this.database.query<{
+    `, [owner.sub, petId, limit, offset,admission.allowed]);
+    await lockDocumentDisclosure(client,owner.sub,petId,result.rows.filter(row=>row.entry_type==='DOCUMENT').map(row=>row.source_id));
+    const clinical = await client.query<{
       visit_id:string;occurred_at:Date;clinic_name:string;location_address:string|null;service_name:string|null;
       result_id:string;result_published_at:Date;result_content:string;
       amendments:{amendmentId:string;version:number;createdAt:string;publishedAt:string;content:string}[];
@@ -522,13 +528,14 @@ export class OwnerPetService {
       LEFT JOIN clinic_schema.clinic_services service ON service.id=slot.service_id AND service.clinic_location_id=visit.location_id
       LEFT JOIN clinical_schema.visit_result_amendments amendment ON amendment.result_id=result.id AND amendment.visit_id=result.visit_id AND amendment.owner_id=result.owner_id AND amendment.pet_id=result.pet_id AND amendment.clinic_id=result.clinic_id AND amendment.location_id=result.location_id
       LEFT JOIN clinical_schema.diary_entries amendment_diary ON amendment_diary.source_amendment_id=amendment.id AND amendment_diary.source_result_id IS NULL AND amendment_diary.visit_id=visit.id AND amendment_diary.owner_id=result.owner_id AND amendment_diary.pet_id=result.pet_id
-      WHERE result.owner_id=$1::uuid AND result.pet_id=$2::uuid AND result.status='PUBLISHED'
+      WHERE result.owner_id=$1::uuid AND result.pet_id=$2::uuid AND result.status='PUBLISHED' AND visit.id=ANY($5::uuid[])
       GROUP BY visit.id,visit.completed_at,clinic.public_name,location.address,service.display_name,result.id,result.published_at,result.clinical_summary
       ORDER BY visit.completed_at DESC,result.id ASC LIMIT $3::integer OFFSET $4::integer
-    `,[owner.sub,petId,limit,offset]);
+    `,[owner.sub,petId,limit,offset,admission.allowed]);
     const total = Number(result.rows[0]?.total_count ?? 0);
     return {
       petId,
+      restrictedClinicalContent:admission.restricted,
       entries: result.rows.map((row) => ({
         type: row.entry_type,
         sourceId: row.source_id,
@@ -541,7 +548,7 @@ export class OwnerPetService {
       })),
       clinicalEntries: clinical.rows.map(row=>({visit:{visitId:row.visit_id,occurredAt:row.occurred_at.toISOString(),clinic:{name:row.clinic_name},location:row.location_address===null?null:{address:row.location_address},service:row.service_name===null?null:{name:row.service_name},doctor:null},result:{resultId:row.result_id,publishedAt:row.result_published_at.toISOString(),content:row.result_content},amendments:row.amendments.map(amendment=>({...amendment,createdAt:new Date(amendment.createdAt).toISOString(),publishedAt:new Date(amendment.publishedAt).toISOString()}))})),
       page: { limit, offset, nextOffset: offset + result.rows.length < total ? offset + result.rows.length : null, total },
-    };
+    };    });
   }
 
   async documentMetadata(owner: JwtPayload, petId: string, documentId: string) {

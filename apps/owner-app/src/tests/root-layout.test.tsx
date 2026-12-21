@@ -29,6 +29,10 @@ jest.mock('@/session/secure-session-store', () => ({
 }));
 
 import RootLayout, { petAuthorityGeneration } from '@/app/_layout';
+import { queryClient } from '@/query/AppProviders';
+
+// This test mounts the real singleton provider; dispose its disabled-query GC timers.
+afterEach(() => queryClient.clear());
 
 it('mounts the router inside the application QueryClient provider', async () => {
   const view = await render(<RootLayout />);

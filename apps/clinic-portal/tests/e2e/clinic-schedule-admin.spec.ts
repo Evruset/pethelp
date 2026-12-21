@@ -95,7 +95,7 @@ test.afterEach(async ({ page }, testInfo) => {
 
 test('creates a local service through the schedule UI', async ({ page, context, baseURL }, testInfo) => {
   await addAdminSession(context, baseURL);
-  await uiStep(page, testInfo, 'Открыть расписание администратора', () => page.goto(route()));
+  await uiStep(page, testInfo, 'Открыть расписание администратора', () => openSchedule(page));
   const serviceSection = section(page, 'Услуги локации');
   await uiStep(page, testInfo, 'Заполнить новую услугу', async () => {
     await serviceSection.getByPlaceholder('code').fill('VACCINE');
@@ -106,7 +106,7 @@ test('creates a local service through the schedule UI', async ({ page, context, 
   });
   await uiStep(page, testInfo, 'Создать услугу и дождаться authoritative refresh', async () => {
     await serviceSection.getByRole('button', { name: 'Добавить' }).click();
-    await expect(page.getByRole('status')).toContainText('Услуга создана и зафиксирована в audit.');
+    await expect(page.getByRole('status')).toContainText('Услуга создана.');
     await expect(serviceSection.locator('tbody tr').last().locator('input').nth(1)).toHaveValue('Вакцинация');
   });
 
@@ -116,7 +116,7 @@ test('creates a local service through the schedule UI', async ({ page, context, 
 
 test('shows a business error for duplicate service code', async ({ page, context, baseURL }, testInfo) => {
   await addAdminSession(context, baseURL);
-  await uiStep(page, testInfo, 'Открыть расписание', () => page.goto(route()));
+  await uiStep(page, testInfo, 'Открыть расписание', () => openSchedule(page));
   const serviceSection = section(page, 'Услуги локации');
   await uiStep(page, testInfo, 'Отправить существующий код услуги', async () => {
     await serviceSection.getByPlaceholder('code').fill('EXISTS');
@@ -130,13 +130,13 @@ test('shows a business error for duplicate service code', async ({ page, context
 
 test('updates a service and blocks deactivation with dependent slots', async ({ page, context, baseURL }, testInfo) => {
   await addAdminSession(context, baseURL);
-  await uiStep(page, testInfo, 'Открыть услуги локации', () => page.goto(route()));
+  await uiStep(page, testInfo, 'Открыть услуги локации', () => openSchedule(page));
   const serviceSection = section(page, 'Услуги локации');
   await uiStep(page, testInfo, 'Переименовать услугу', async () => {
     const row = serviceSection.locator('tbody tr').first();
     await row.locator('input').nth(1).fill('Повторный приём');
     await row.getByRole('button', { name: 'Сохранить' }).click();
-    await expect(page.getByRole('status')).toContainText('Услуга обновлена и зафиксирована в audit.');
+    await expect(page.getByRole('status')).toContainText('Услуга обновлена.');
     await expect(serviceSection.locator('tbody tr').first().locator('input').nth(1)).toHaveValue('Повторный приём');
   });
 
@@ -155,7 +155,7 @@ test('updates a service and blocks deactivation with dependent slots', async ({ 
 
 test('creates and updates staff, then blocks deactivation with dependent slots', async ({ page, context, baseURL }, testInfo) => {
   await addAdminSession(context, baseURL);
-  await uiStep(page, testInfo, 'Открыть специалистов', () => page.goto(route()));
+  await uiStep(page, testInfo, 'Открыть специалистов', () => openSchedule(page));
   const staffSection = section(page, 'Специалисты');
 
   await uiStep(page, testInfo, 'Создать специалиста', async () => {
@@ -163,7 +163,7 @@ test('creates and updates staff, then blocks deactivation with dependent slots',
     await staffSection.getByPlaceholder('ФИО').fill('Доктор Вторая');
     await staffSection.getByPlaceholder('VETERINARIAN').fill('VETERINARIAN');
     await staffSection.getByRole('button', { name: 'Добавить' }).click();
-    await expect(page.getByRole('status')).toContainText('Специалист создан и зафиксирован в audit.');
+    await expect(page.getByRole('status')).toContainText('Специалист создан.');
     await expect(staffSection.locator('tbody tr').last().locator('input').nth(1)).toHaveValue('Доктор Вторая');
   });
 
@@ -175,7 +175,7 @@ test('creates and updates staff, then blocks deactivation with dependent slots',
     const row = staffSection.locator('tbody tr').last();
     await row.locator('input').nth(1).fill('Доктор Вторая Обновлена');
     await row.getByRole('button', { name: 'Сохранить' }).click();
-    await expect(page.getByRole('status')).toContainText('Специалист обновлен и зафиксирован в audit.');
+    await expect(page.getByRole('status')).toContainText('Специалист обновлен.');
     await expect(staffSection.locator('tbody tr').last().locator('input').nth(1)).toHaveValue('Доктор Вторая Обновлена');
   });
 
@@ -195,7 +195,7 @@ test('creates and updates staff, then blocks deactivation with dependent slots',
 
 test('creates and updates resources, then blocks deactivation with dependent slots', async ({ page, context, baseURL }, testInfo) => {
   await addAdminSession(context, baseURL);
-  await uiStep(page, testInfo, 'Открыть ресурсы', () => page.goto(route()));
+  await uiStep(page, testInfo, 'Открыть ресурсы', () => openSchedule(page));
   const resourceSection = section(page, 'Кабинеты и ресурсы');
 
   await uiStep(page, testInfo, 'Создать ресурс', async () => {
@@ -203,7 +203,7 @@ test('creates and updates resources, then blocks deactivation with dependent slo
     await resourceSection.getByPlaceholder('Название').fill('Рентген');
     await resourceSection.getByPlaceholder('CABINET').fill('EQUIPMENT');
     await resourceSection.getByRole('button', { name: 'Добавить' }).click();
-    await expect(page.getByRole('status')).toContainText('Ресурс создан и зафиксирован в audit.');
+    await expect(page.getByRole('status')).toContainText('Ресурс создан.');
     await expect(resourceSection.locator('tbody tr').last().locator('input').nth(1)).toHaveValue('Рентген');
   });
 
@@ -215,7 +215,7 @@ test('creates and updates resources, then blocks deactivation with dependent slo
     const row = resourceSection.locator('tbody tr').last();
     await row.locator('input').nth(1).fill('Рентген кабинет');
     await row.getByRole('button', { name: 'Сохранить' }).click();
-    await expect(page.getByRole('status')).toContainText('Ресурс обновлен и зафиксирован в audit.');
+    await expect(page.getByRole('status')).toContainText('Ресурс обновлен.');
     await expect(resourceSection.locator('tbody tr').last().locator('input').nth(1)).toHaveValue('Рентген кабинет');
   });
 
@@ -235,7 +235,7 @@ test('creates and updates resources, then blocks deactivation with dependent slo
 
 test('creates a manual slot with selected staff and resource', async ({ page, context, baseURL }, testInfo) => {
   await addAdminSession(context, baseURL);
-  await uiStep(page, testInfo, 'Открыть расписание', () => page.goto(route()));
+  await uiStep(page, testInfo, 'Открыть расписание', () => openSchedule(page));
   const form = section(page, 'Добавить ручное окно');
   await uiStep(page, testInfo, 'Задать сотрудника, ресурс и время ручного окна', async () => {
     await form.getByLabel('Специалист').selectOption(staffId);
@@ -246,8 +246,8 @@ test('creates a manual slot with selected staff and resource', async ({ page, co
   });
   await uiStep(page, testInfo, 'Создать ручное окно и проверить readback', async () => {
     await form.getByRole('button', { name: 'Создать окно' }).click();
-    await expect(page.getByRole('status')).toContainText('Ручное окно создано и зафиксировано в audit.');
-    const row = page.getByRole('row').filter({ hasText: '2 записей · 0 заявок · мест 2' });
+    await expect(page.getByRole('status')).toContainText('Ручное окно создано.');
+    const row = page.getByRole('row').filter({ hasText: '0 записей · 0 заявок · мест 2' });
     await expect(row).toContainText('Доктор Айболит');
     await expect(row).toContainText('Кабинет 1');
   });
@@ -257,7 +257,7 @@ test('creates a manual slot with selected staff and resource', async ({ page, co
 
 test('validates invalid JSON before schedule import request', async ({ page, context, baseURL }, testInfo) => {
   await addAdminSession(context, baseURL);
-  await uiStep(page, testInfo, 'Открыть расписание', () => page.goto(route()));
+  await uiStep(page, testInfo, 'Открыть расписание', () => openSchedule(page));
   const importer = section(page, 'Импорт расписания');
   await uiStep(page, testInfo, 'Ввести повреждённый JSON', async () => {
     await importer.locator('textarea').fill('{not-json');
@@ -270,7 +270,7 @@ test('validates invalid JSON before schedule import request', async ({ page, con
 
 test('imports valid JSON and avoids partial UI changes on business validation error', async ({ page, context, baseURL }, testInfo) => {
   await addAdminSession(context, baseURL);
-  await uiStep(page, testInfo, 'Открыть импорт расписания', () => page.goto(route()));
+  await uiStep(page, testInfo, 'Открыть импорт расписания', () => openSchedule(page));
   const importer = section(page, 'Импорт расписания');
 
   await uiStep(page, testInfo, 'Импортировать корректный JSON', async () => {
@@ -297,14 +297,14 @@ test('imports valid JSON and avoids partial UI changes on business validation er
 
 test('saves working-hours metadata through BFF', async ({ page, context, baseURL }, testInfo) => {
   await addAdminSession(context, baseURL);
-  await uiStep(page, testInfo, 'Открыть расписание', () => page.goto(route()));
+  await uiStep(page, testInfo, 'Открыть расписание', () => openSchedule(page));
   const hours = section(page, 'Рабочие часы');
   await uiStep(page, testInfo, 'Изменить интервал рабочего дня и сохранить', async () => {
     const mondayCard = hours.getByText('Пн').locator('xpath=ancestor::div[1]');
     await mondayCard.locator('input[type="time"]').nth(0).fill('08:00');
     await mondayCard.locator('input[type="time"]').nth(1).fill('20:00');
     await hours.getByRole('button', { name: 'Сохранить' }).click();
-    await expect(page.getByRole('status')).toContainText('Рабочие часы обновлены и зафиксированы в audit.');
+    await expect(page.getByRole('status')).toContainText('Рабочие часы обновлены.');
   });
 
   expectRequest('POST', `${prefix()}/working-hours`, expect.objectContaining({
@@ -314,7 +314,7 @@ test('saves working-hours metadata through BFF', async ({ page, context, baseURL
 
 test('updates free slot capacity, handles stale conflict and blocks booked slot actions', async ({ page, context, baseURL }, testInfo) => {
   await addAdminSession(context, baseURL);
-  await uiStep(page, testInfo, 'Открыть расписание со свободным и занятым окном', () => page.goto(route()));
+  await uiStep(page, testInfo, 'Открыть расписание со свободным и занятым окном', () => openSchedule(page));
 
   await uiStep(page, testInfo, 'Изменить capacity свободного окна', async () => {
     await page.getByRole('row').filter({ hasText: '0 записей · 0 заявок · мест 1' }).getByRole('button', { name: 'Вместимость' }).click();
@@ -346,7 +346,7 @@ test('updates free slot capacity, handles stale conflict and blocks booked slot 
 
 test('creates blackout for a free slot and refreshes after stale conflict', async ({ page, context, baseURL }, testInfo) => {
   await addAdminSession(context, baseURL);
-  await uiStep(page, testInfo, 'Открыть расписание со свободным окном', () => page.goto(route()));
+  await uiStep(page, testInfo, 'Открыть расписание со свободным окном', () => openSchedule(page));
 
   await uiStep(page, testInfo, 'Закрыть свободное окно через blackout', async () => {
     await page.getByRole('row').filter({ hasText: '0 записей · 0 заявок · мест 1' }).getByRole('button', { name: 'Закрыть окно' }).click();
@@ -369,7 +369,7 @@ test('creates blackout for a free slot and refreshes after stale conflict', asyn
 
 test('creates and cancels schedule period with version fencing', async ({ page, context, baseURL }, testInfo) => {
   await addAdminSession(context, baseURL);
-  await uiStep(page, testInfo, 'Открыть периоды расписания', () => page.goto(route()));
+  await uiStep(page, testInfo, 'Открыть периоды расписания', () => openSchedule(page));
   const periods = section(page, 'Периоды расписания');
 
   await uiStep(page, testInfo, 'Создать blackout period для специалиста и ресурса', async () => {
@@ -380,7 +380,7 @@ test('creates and cancels schedule period with version fencing', async ({ page, 
     await periods.locator('select').nth(2).selectOption(resourceId);
     await periods.getByPlaceholder('Причина').fill('Санитарная обработка');
     await periods.getByRole('button', { name: 'Создать' }).click();
-    await expect(page.getByRole('status')).toContainText('Период расписания создан и зафиксирован в audit.');
+    await expect(page.getByRole('status')).toContainText('Период расписания создан.');
     await expect(periods.getByRole('row').filter({ hasText: 'Санитарная обработка' })).toContainText('Активен · v1');
   });
 
@@ -405,7 +405,7 @@ test('creates and cancels schedule period with version fencing', async ({ page, 
 test('shows business error when period overlaps active bookings', async ({ page, context, baseURL }, testInfo) => {
   backendMode = 'period-has-bookings';
   await addAdminSession(context, baseURL);
-  await uiStep(page, testInfo, 'Открыть периоды расписания', () => page.goto(route()));
+  await uiStep(page, testInfo, 'Открыть периоды расписания', () => openSchedule(page));
   const periods = section(page, 'Периоды расписания');
 
   await uiStep(page, testInfo, 'Создать конфликтующий period', async () => {
@@ -417,6 +417,11 @@ test('shows business error when period overlaps active bookings', async ({ page,
     await expect(periods.getByRole('row').filter({ hasText: 'Конфликт' })).toHaveCount(0);
   });
 });
+
+async function openSchedule(page:Page){
+ await page.goto(route());await page.getByRole('navigation',{name:'Управление доступностью'}).getByRole('link',{name:'Услуги и цены',exact:true}).click();
+ await page.getByRole('button',{name:'14 дней',exact:true}).click();
+}
 
 function route(): string {
   return `/clinics/${clinicId}/locations/${locationId}/schedule`;
@@ -612,13 +617,13 @@ function handleSaveResource(response: ServerResponse, body: unknown): void {
 }
 
 function handleManualSlot(response: ServerResponse, body: unknown): void {
-  const slot = body as { capacity?: number; staffId?: string | null; resourceId?: string | null };
+  const slot = body as { capacity?: number; staffId?: string | null; resourceId?: string | null;startsAt:string;endsAt:string };
   schedule.slots.push({
     ...baseSlot('cccccccc-cccc-4ccc-8ccc-cccccccccccc', schedule),
-    startsAt: '2026-06-30T10:00:00.000Z',
-    endsAt: '2026-06-30T10:30:00.000Z',
+    startsAt: slot.startsAt,
+    endsAt: slot.endsAt,
     capacity: slot.capacity ?? 1,
-    bookedCount: 2,
+    bookedCount: 0,
     staff: schedule.staff.find((staff: any) => staff.id === slot.staffId) ?? null,
     resource: schedule.resources.find((resource: any) => resource.id === slot.resourceId) ?? null,
   });
@@ -814,3 +819,45 @@ function basePeriod() {
     updatedAt: '2026-06-28T10:00:00.000Z',
   };
 }
+
+test('tablet inventory fields and slot facts retain readable widths without overlap',async({page,context,baseURL})=>{
+ await page.setViewportSize({width:768,height:900});await addAdminSession(context,baseURL);await openSchedule(page);
+ const form=page.locator('.vh-parity-inventory-form'),boxes=await form.locator('input').evaluateAll(nodes=>nodes.map(n=>{const b=n.getBoundingClientRect();return {x:b.x,y:b.y,w:b.width,h:b.height};}));
+ expect(boxes.every(b=>b.w>=120&&b.h>=44)).toBe(true);
+ for(let i=0;i<boxes.length;i++)for(let j=i+1;j<boxes.length;j++){const a=boxes[i],b=boxes[j];expect(Math.min(a.x+a.w,b.x+b.w)-Math.max(a.x,b.x)>2&&Math.min(a.y+a.h,b.y+b.h)-Math.max(a.y,b.y)>2).toBe(false);}
+ const editName=section(page,'Услуги локации').locator('tbody tr').first().locator('input').nth(1);expect((await editName.boundingBox())!.width).toBeGreaterThan(300);
+ const widths=await page.getByRole('table',{name:'Приёмы и свободные окна'}).locator('tbody tr').first().locator('td').evaluateAll(nodes=>nodes.map(n=>n.getBoundingClientRect().width));expect(widths.every(w=>w>=150)).toBe(true);
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+});
+
+for (const width of [390,768,1440]) test(`manual date and time segments remain readable at ${width}px`,async({page,context,baseURL})=>{
+ await page.setViewportSize({width,height:900});await addAdminSession(context,baseURL);await openSchedule(page);
+ const form=section(page,'Добавить ручное окно');await expect(form).toContainText('в UTC: часовой пояс филиала не передан сервером');
+ for(const label of ['Начало','Конец']){const box=await form.getByLabel(label,{exact:true}).boundingBox();expect(box!.width).toBeGreaterThanOrEqual(250);expect(box!.height).toBeGreaterThanOrEqual(44);}
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+});
+test('manual creation uses branch timezone despite a different browser timezone',async({browser,baseURL})=>{
+ schedule.timezone='Europe/Moscow';const context=await browser.newContext({timezoneId:'America/New_York'});await addAdminSession(context,baseURL);const page=await context.newPage();
+ try {await openSchedule(page);const form=section(page,'Добавить ручное окно');await expect(form).toContainText('в часовом поясе филиала (Europe/Moscow)');
+ const date=new Date(Date.now()+72*3600000).toISOString().slice(0,10);await form.getByLabel('Начало',{exact:true}).fill(`${date}T12:00`);await form.getByLabel('Конец',{exact:true}).fill(`${date}T12:30`);await form.getByRole('button',{name:'Создать окно',exact:true}).click();await expect(page.getByRole('status')).toContainText('Ручное окно создано.');
+ expectRequest('POST',`${prefix()}/manual-slots`,expect.objectContaining({startsAt:`${date}T09:00:00.000Z`,endsAt:`${date}T09:30:00.000Z`}), 'idempotent');
+ }finally{await context.close();}
+});
+
+test('200 percent reflow keeps anchored configuration inside the shell scroll area',async({page,context,baseURL})=>{
+ await page.setViewportSize({width:720,height:450});await addAdminSession(context,baseURL);await openSchedule(page);
+ const skip=page.getByRole('link',{name:'Перейти к содержимому',exact:true});await skip.focus();await expect(skip).toBeFocused();await expect(skip).toBeInViewport();await skip.press('Enter');await expect(page.locator('#clinic-v50-content')).toBeFocused();
+ for(const [label,id] of [['Услуги и цены','schedule-services'],['Создать окно','schedule-publish']]){
+  await page.getByRole('navigation',{name:'Управление доступностью'}).getByRole('link',{name:label,exact:true}).click();await page.locator('#'+id).scrollIntoViewIfNeeded();
+  const geometry=await page.evaluate(()=>{const header=document.querySelector('.vh-clinic-topbar')!.getBoundingClientRect(),content=document.querySelector('.vh-clinic-content')!.getBoundingClientRect(),nav=document.querySelector('.vh-clinic-bottom-nav')!.getBoundingClientRect();return {rootScroll:scrollY,headerBottom:header.bottom,contentTop:content.top,navBottom:nav.bottom,viewport:innerHeight};});
+  expect(geometry.rootScroll).toBe(0);expect(geometry.contentTop).toBeGreaterThanOrEqual(geometry.headerBottom-1);expect(geometry.navBottom).toBe(geometry.viewport);
+ }
+ const input=section(page,'Добавить ручное окно').getByLabel('Начало',{exact:true});await input.focus();await expect(input).toBeFocused();
+ const visible=await input.evaluate(el=>{const b=el.getBoundingClientRect(),clip=document.querySelector('.vh-clinic-content')!.getBoundingClientRect();return b.top>=clip.top&&b.bottom<=clip.bottom;});expect(visible).toBe(true);
+});
+
+for(const [id,label] of [['schedule-services','Услуги локации'],['schedule-staff','Специалисты локации']]) test(`landing deep link opens and focuses ${id}`,async({page,context,baseURL})=>{
+ await addAdminSession(context,baseURL);await page.goto(`/clinics/${clinicId}/locations/${locationId}/schedule#${id}`);
+ await expect(page.locator('#schedule-config')).toHaveAttribute('open','');await expect(page.locator('#'+id+' h2')).toBeFocused();
+ expect(await page.evaluate(()=>scrollY)).toBe(0);
+});

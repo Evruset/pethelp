@@ -2,6 +2,25 @@ import { DatabaseService } from '../database/database.service';
 import { PublicCatalogService } from './public-catalog.service';
 
 describe('PublicCatalogService', () => {
+  beforeEach(() => {
+    jest.replaceProperty(process, 'env', { ...process.env, PUBLIC_DOCTOR_CONSENT_POLICY_VERSION: 'test-policy-v1' });
+  });
+  afterEach(() => jest.restoreAllMocks());
+
+  it('keeps public doctor identities hidden without a configured policy', async () => {
+    delete process.env.PUBLIC_DOCTOR_CONSENT_POLICY_VERSION;
+    const query = jest.fn();
+    const catalog = new PublicCatalogService({ query } as unknown as DatabaseService);
+    const id = '11111111-1111-4111-8111-111111111111';
+    expect((await catalog.listDoctors({ clinicId: id, limit: 20 })).doctors).toEqual([]);
+    expect(await catalog.readDoctor(id)).toBeUndefined();
+    expect(await catalog.readBookingSelection({
+      locationId: id, doctorId: id, limit: 20, petContextApplied: false,
+      from: new Date(), to: new Date(),
+    })).toBeUndefined();
+    expect(query).not.toHaveBeenCalled();
+  });
+
   it('returns public locations with availability marked as a read-only snapshot', async () => {
     const observedAt = new Date('2026-06-25T12:00:00.000Z');
     const query = jest.fn().mockResolvedValue({
@@ -47,6 +66,33 @@ describe('PublicCatalogService', () => {
           observedAt: '2026-06-25T12:00:00.000Z',
         },
       }],
+    });
+  });
+
+  it('searches published service names literally and caps offers after stable ordering', async () => {
+    const row = {
+      clinic_id: 'clinic', clinic_name: 'Клиника', location_id: 'branch', address: 'Адрес',
+      service_id: 'service', service_name: 'Первичный приём', price_amount: '800.50',
+      currency: 'RUB ', private_note: 'not public',
+    };
+    const query = jest.fn().mockResolvedValue({ rows: Array.from({ length: 51 }, () => row) });
+    const catalog = new PublicCatalogService({ query } as unknown as DatabaseService);
+
+    const result = await catalog.searchPublishedServices('  ПРИЁМ   % ');
+
+    expect(query).toHaveBeenCalledWith(expect.stringContaining('WHERE service.active = true'),
+      [['прием', '%'], 51, '93fd4a80-2160-4c9d-b858-9cb2ba33ea3f']);
+    const [sql] = query.mock.calls[0];
+    expect(sql).toContain("location.status = 'ACTIVE'");
+    expect(sql).toContain("clinic.status = 'ACTIVE'");
+    expect(sql).toContain('strpos(');
+    expect(sql).toContain('ORDER BY service.display_name, clinic.public_name, location.id, service.id');
+    expect(result.hasMore).toBe(true);
+    expect(result.offers).toHaveLength(50);
+    expect(result.offers[0]).toEqual({
+      clinicId: 'clinic', clinicName: 'Клиника', locationId: 'branch', address: 'Адрес',
+      serviceId: 'service', name: 'Первичный приём',
+      price: { kind: 'INFORMATIONAL', amount: '800.50', currency: 'RUB' },
     });
   });
 
@@ -159,8 +205,9 @@ describe('PublicCatalogService', () => {
     const [sql, params] = query.mock.calls[0] as [string, unknown[]];
     expect(sql).toContain("staff.active = true");
     expect(sql).toContain("staff.role = 'VETERINARIAN'");
+    expect(sql).toContain('consent.policy_version = $6');
     expect(params).toEqual([
-      '11111111-1111-4111-8111-111111111111', null, 'GENERAL_VISIT', null, 20,
+      '11111111-1111-4111-8111-111111111111', null, 'GENERAL_VISIT', null, 20, 'test-policy-v1',
     ]);
     expect(response.personalization).toEqual({ applied: true });
     expect(response.doctors[0]).toEqual({
@@ -225,6 +272,7 @@ describe('PublicCatalogService', () => {
 
     const [slotSql, slotParams] = query.mock.calls[2] as [string, unknown[]];
     expect(slotSql).toContain("staff.role = 'VETERINARIAN'");
+    expect(slotSql).toContain('consent.policy_version = $9');
     expect(slotSql).toContain('slot.capacity - slot.booked_count - slot.held_count > 0');
     expect(slotParams).toEqual([
       '22222222-2222-4222-8222-222222222222',
@@ -235,6 +283,7 @@ describe('PublicCatalogService', () => {
       'Europe/Moscow',
       serverNow,
       100,
+      'test-policy-v1',
     ]);
     expect(response?.window.availableDates).toEqual(['2026-07-17']);
     expect(response?.slots[0]).toMatchObject({

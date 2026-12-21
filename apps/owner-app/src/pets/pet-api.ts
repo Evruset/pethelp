@@ -14,7 +14,7 @@ export type PetClinicalDiaryEntry = Readonly<{
   result: { resultId:string;publishedAt:string;content:string };
   amendments: readonly { amendmentId:string;version:number;publishedAt:string;content:string }[];
 }>;
-export type PetDiary = Readonly<{ petId:string;clinicalEntries:PetClinicalDiaryEntry[] }>;
+export type PetDiary = Readonly<{ petId:string;restrictedClinicalContent?:boolean;clinicalEntries:PetClinicalDiaryEntry[] }>;
 
 const UUID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -116,6 +116,7 @@ export function createPetDiaryApi(client:ApiClient=apiClient){return {async read
   const value=await client.request<unknown>(`v1/owner/pets/${petId}/diary?limit=100&offset=0`,{headers:{Authorization:`Bearer ${credential}`},signal});
   if(typeof value!=='object'||value===null)throw new Error('INVALID_PET_DIARY_RESPONSE');const page=value as Record<string,unknown>;
   if(page.petId!==petId||!Array.isArray(page.entries)||!Array.isArray(page.clinicalEntries)||typeof page.page!=='object'||page.page===null)throw new Error('INVALID_PET_DIARY_RESPONSE');
-  return {petId,clinicalEntries:page.clinicalEntries.map(clinicalEntry)};
+  if(page.restrictedClinicalContent!==undefined&&typeof page.restrictedClinicalContent!=='boolean')throw new Error('INVALID_PET_DIARY_RESPONSE');
+  return {petId,...(page.restrictedClinicalContent===undefined?{}:{restrictedClinicalContent:page.restrictedClinicalContent}),clinicalEntries:page.clinicalEntries.map(clinicalEntry)};
 }};}
 export const petDiaryApi=createPetDiaryApi();

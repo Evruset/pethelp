@@ -1,4 +1,4 @@
-import { ApiExtraModels, ApiProperty, getSchemaPath } from '@nestjs/swagger';
+import { ApiExtraModels, ApiProperty, ApiPropertyOptional, getSchemaPath } from '@nestjs/swagger';
 
 export enum WorkspaceSectionKind {
   QUEUE = 'QUEUE',
@@ -99,10 +99,18 @@ export type AppointmentsWorkspaceSectionDto = AppointmentsAvailableSectionDto | 
 export type VeterinarianWorkspaceSectionDto = WorkspaceUnavailableSectionDto;
 export type QualityWorkspaceSectionDto = WorkspaceUnavailableSectionDto;
 
+export class ClinicWorkspaceContextDto {
+  @ApiProperty() clinicName!: string;
+  @ApiProperty() locationAddress!: string;
+  @ApiProperty({nullable:true,type:String}) locationPhone!: string|null;
+  @ApiProperty() timezone!: string;
+}
+
 @ApiExtraModels(QueueAvailableSectionDto, AppointmentsAvailableSectionDto, QueueUnavailableSectionDto, ScheduleUnavailableSectionDto, AppointmentsUnavailableSectionDto, VeterinarianUnavailableSectionDto, QualityUnavailableSectionDto)
 export class ClinicWorkspaceHomeDto {
   @ApiProperty({ format: 'uuid' }) clinicId!: string;
   @ApiProperty({ format: 'uuid' }) locationId!: string;
+  @ApiPropertyOptional({type:ClinicWorkspaceContextDto}) context?: ClinicWorkspaceContextDto;
   @ApiProperty({ format: 'date-time' }) serverNow!: string;
   @ApiProperty({ format: 'date-time' }) generatedAt!: string;
   @ApiProperty({ type: WorkspaceFreshnessDto }) freshness!: WorkspaceFreshnessDto;

@@ -1,3 +1,4 @@
+import {useFreshDisposableRegressionDatabase} from './helpers/disposable-regression-database';
 import 'reflect-metadata';
 import { resetBookingPersistence } from './helpers/booking-test-reset';
 import { renewRegressionClinicIds } from './helpers/regression-fixture-isolation';
@@ -233,9 +234,11 @@ function decodeCursor(cursor: string): Record<string, unknown> {
 }
 
 async function resetFixtures(database: DatabaseService) {
+  if(!await useFreshDisposableRegressionDatabase(database)){
   renewRegressionClinicIds(IDS, config.databaseUrl);
   await database.query('TRUNCATE clinic_schema.clinics, pet_schema.pets, identity_schema.users CASCADE');
   await resetBookingPersistence(database);
+  }
   await database.query('INSERT INTO identity_schema.users (id) SELECT unnest($1::uuid[])', [[IDS.owner, IDS.allowed, IDS.admin, IDS.revoked, IDS.noMembership, IDS.vet]]);
   await database.query(`INSERT INTO clinic_schema.clinics (id, legal_name, public_name) VALUES ($1, 'Registry LLC', 'Registry'), ($2, 'Other LLC', 'Other')`, [IDS.clinic, IDS.otherClinic]);
   await database.query(`INSERT INTO clinic_schema.clinic_locations (id, clinic_id, address) VALUES ($1, $2, 'Registry'), ($3, $2, 'Other location'), ($4, $5, 'Other clinic')`, [IDS.location, IDS.clinic, IDS.otherLocation, IDS.otherClinicLocation, IDS.otherClinic]);

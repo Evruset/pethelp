@@ -1,3 +1,4 @@
+import {useFreshDisposableRegressionDatabase} from './helpers/disposable-regression-database';
 import { randomUUID } from 'node:crypto';
 import { resetBookingPersistence } from './helpers/booking-test-reset';
 import { Role, JwtPayload } from '../src/auth/auth.types';
@@ -172,9 +173,11 @@ async function createQueueFixture(database: DatabaseService): Promise<{
   const employeeId = randomUUID();
   const ownerId = randomUUID();
 
+  if(!await useFreshDisposableRegressionDatabase(database)){
   await database.query('TRUNCATE clinic_schema.clinics CASCADE');
   await database.query('TRUNCATE pet_schema.pets, identity_schema.users CASCADE');
   await resetBookingPersistence(database);
+  }
 
   await database.query('INSERT INTO identity_schema.users (id) VALUES ($1::uuid), ($2::uuid)', [employeeId, ownerId]);
   const clinic = await database.query<{ id: string }>(`

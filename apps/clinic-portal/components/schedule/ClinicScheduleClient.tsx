@@ -2,6 +2,8 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ClinicSchedule, ClinicSchedulePeriod, ClinicScheduleResource, ClinicScheduleService, ClinicScheduleSlot, ClinicScheduleStaff, ClinicWorkingHoursDay } from '@/lib/api/clinic-schedule';
+import {clinicLocalInstant,localInputValue as clinicInputValue} from '@/lib/clinic-time';
+import {serviceDisplay,timezoneLabel} from '@/lib/product-display';
 import { DoctorShiftInventory } from './DoctorShiftInventory';
 import { useBookingCoordinator } from './useBookingCoordinator';
 
@@ -9,6 +11,7 @@ type Props = {
   clinicId: string;
   locationId: string;
   initialSchedule: ClinicSchedule;
+  initialRequestRange: { from: string; to: string };
   canCompleteAppointments: boolean;
 };
 
@@ -61,10 +64,7 @@ const dt = (value: string) => new Intl.DateTimeFormat('ru-RU', { day: '2-digit',
 const tm = (value: string) => new Intl.DateTimeFormat('ru-RU', { hour: '2-digit', minute: '2-digit' }).format(new Date(value));
 const WEEKDAYS = ['Вс', 'Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб'];
 
-function localInputValue(date: Date): string {
-  const offsetMs = date.getTimezoneOffset() * 60 * 1000;
-  return new Date(date.getTime() - offsetMs).toISOString().slice(0, 16);
-}
+function localInputValue(date:Date,timeZone='UTC'){return clinicInputValue(date,timeZone);}
 
 function statusLabel(slot: ClinicScheduleSlot): string {
   if (slot.state === 'CLOSED') return 'Закрыт';
@@ -163,11 +163,11 @@ function defaultResourceForm(): ResourceForm {
   };
 }
 
-function defaultPeriodForm(): PeriodForm {
+function defaultPeriodForm(timeZone='UTC'): PeriodForm {
   return {
     periodType: 'BLACKOUT',
-    startsAt: localInputValue(new Date(Date.now() + 2 * 60 * 60 * 1000)),
-    endsAt: localInputValue(new Date(Date.now() + 4 * 60 * 60 * 1000)),
+    startsAt: localInputValue(new Date(Date.now() + 2 * 60 * 60 * 1000),timeZone),
+    endsAt: localInputValue(new Date(Date.now() + 4 * 60 * 60 * 1000),timeZone),
     staffId: '',
     resourceId: '',
     reason: '',
@@ -205,9 +205,17 @@ function csvCell(value: string | number | null | undefined): string {
   return `"${text.replace(/"/g, '""')}"`;
 }
 
-export function ClinicScheduleClient({ clinicId, locationId, initialSchedule, canCompleteAppointments }: Props) {
+export function ClinicScheduleClient({ clinicId, locationId, initialSchedule, initialRequestRange, canCompleteAppointments }: Props) {
   const bookingCoordinator = useBookingCoordinator();
   const [schedule, setSchedule] = useState(initialSchedule);
+  const zone=schedule.timezone??'UTC';
+  useEffect(()=>{
+    const reveal=()=>{const hash=window.location.hash;if(!['#schedule-services','#schedule-staff'].includes(hash))return;document.getElementById('schedule-config')?.setAttribute('open','');requestAnimationFrame(()=>{const target=document.querySelector(hash);target?.scrollIntoView({block:'start'});const heading=target?.querySelector('h2');heading?.setAttribute('tabindex','-1');heading?.focus({preventScroll:true});});};
+    reveal();window.addEventListener('hashchange',reveal);return()=>window.removeEventListener('hashchange',reveal);
+  },[]);
+  const dt=(value:string)=>new Intl.DateTimeFormat('ru-RU',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit',timeZone:zone}).format(new Date(value));
+  const tm=(value:string)=>new Intl.DateTimeFormat('ru-RU',{hour:'2-digit',minute:'2-digit',timeZone:zone}).format(new Date(value));
+  const localInputValue=(date:Date)=>clinicInputValue(date,zone);
   const [notice, setNotice] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [serviceId, setServiceId] = useState(initialSchedule.services.find((service) => service.active)?.id ?? '');
@@ -216,7 +224,7 @@ export function ClinicScheduleClient({ clinicId, locationId, initialSchedule, ca
   const [newService, setNewService] = useState<ServiceForm>(defaultServiceForm);
   const [newStaff, setNewStaff] = useState<StaffForm>(defaultStaffForm);
   const [newResource, setNewResource] = useState<ResourceForm>(defaultResourceForm);
-  const [newPeriod, setNewPeriod] = useState<PeriodForm>(defaultPeriodForm);
+  const [newPeriod, setNewPeriod] = useState<PeriodForm>(()=>defaultPeriodForm(zone));
   const [importJson, setImportJson] = useState('{\n  "slots": []\n}');
   const [serviceDrafts, setServiceDrafts] = useState<Record<string, ServiceForm>>(() => initialServiceDrafts(initialSchedule.services));
   const [staffDrafts, setStaffDrafts] = useState<Record<string, StaffForm>>(() => initialStaffDrafts(initialSchedule.staff));
@@ -233,24 +241,30 @@ export function ClinicScheduleClient({ clinicId, locationId, initialSchedule, ca
   const [blackoutDialog, setBlackoutDialog] = useState<ClinicScheduleSlot | null>(null);
 
   const [viewDate, setViewDate] = useState(() => localInputValue(new Date(initialSchedule.serverNow)).slice(0, 10));
-  const [viewDays, setViewDays] = useState(14);
+  const [viewDays, setViewDays] = useState(1);
   const [viewStaff, setViewStaff] = useState('');
   const [viewResource, setViewResource] = useState('');
   const [refreshing, setRefreshing] = useState(false);
   const [readFailed, setReadFailed] = useState(false);
   const request = useRef<AbortController | null>(null);
-  const firstRange = useRef(true);
   const range = useMemo(() => {
-    const from = new Date(`${viewDate}T00:00:00`);
-    const to = new Date(from); to.setDate(to.getDate() + viewDays);
-    return { from: from.toISOString(), to: to.toISOString() };
-  }, [viewDate, viewDays]);
-  const [loadedRange, setLoadedRange] = useState(range.from + range.to);
-  const loadingPeriod = refreshing || loadedRange !== range.from + range.to;
-  const visibleSlots = schedule.slots.filter(slot => (!viewStaff || slot.staff?.id === viewStaff) && (!viewResource || slot.resource?.id === viewResource));
+    const from=clinicLocalInstant(`${viewDate}T00:00`,zone);const end=new Date(`${viewDate}T12:00:00Z`);end.setUTCDate(end.getUTCDate()+viewDays);return {from,to:clinicLocalInstant(end.toISOString().slice(0,10)+'T00:00',zone)};
+  }, [viewDate, viewDays,zone]);
+  const rangeKey = range.from + range.to;
+  const initialRangeKey = useRef(
+    initialRequestRange.from <= range.from && initialRequestRange.to >= range.to ? rangeKey : null,
+  );
+  const [loadedRange, setLoadedRange] = useState(initialRangeKey.current);
+  const loadingPeriod = refreshing || loadedRange !== rangeKey;
+  const periodSlots = useMemo(() => schedule.slots.filter(slot =>
+    slot.startsAt >= range.from && slot.startsAt < range.to
+  ), [schedule.slots, range.from, range.to]);
+  const visibleSlots = periodSlots.filter(slot =>
+    (!viewStaff || slot.staff?.id === viewStaff) && (!viewResource || slot.resource?.id === viewResource)
+  );
   const moveDate = (direction: number) => {
-    const next = new Date(`${viewDate}T12:00:00`); next.setDate(next.getDate() + direction * viewDays);
-    setViewDate(localInputValue(next).slice(0, 10));
+    const next = new Date(`${viewDate}T12:00:00Z`); next.setUTCDate(next.getUTCDate() + direction * viewDays);
+    setViewDate(next.toISOString().slice(0, 10));
   };
   const activeServices = useMemo(() => schedule.services.filter((service) => service.active), [schedule.services]);
   const activeStaff = useMemo(() => schedule.staff.filter((staff) => staff.active), [schedule.staff]);
@@ -304,7 +318,7 @@ export function ClinicScheduleClient({ clinicId, locationId, initialSchedule, ca
       const payload = await response.json().catch(() => null) as ClinicSchedule | null;
       if (controller.signal.aborted) return;
       if (!response.ok || !payload || payload.clinicId !== clinicId || payload.locationId !== locationId || !Array.isArray(payload.slots) || !Array.isArray(payload.services) || !Array.isArray(payload.staff) || !Array.isArray(payload.resources) || !Array.isArray(payload.workingHours) || !Array.isArray(payload.periods)) throw new Error('SCHEDULE_UNAVAILABLE');
-      setSchedule(payload); setLoadedRange(range.from + range.to); setWorkingHours(payload.workingHours);
+      setSchedule(payload); setLoadedRange(rangeKey); setWorkingHours(payload.workingHours);
       setServiceDrafts(initialServiceDrafts(payload.services));
       setStaffDrafts(initialStaffDrafts(payload.staff)); setResourceDrafts(initialResourceDrafts(payload.resources));
       setServiceId(current => payload.services.some(service => service.id === current && service.active) ? current : payload.services.find(service => service.active)?.id ?? '');
@@ -313,11 +327,12 @@ export function ClinicScheduleClient({ clinicId, locationId, initialSchedule, ca
     } catch {
       if (!controller.signal.aborted) { setReadFailed(true); }
     } finally { if (!controller.signal.aborted) setRefreshing(false); }
-  }, [clinicId, locationId, range.from, range.to]);
+  }, [clinicId, locationId, range.from, range.to, rangeKey]);
   useEffect(() => {
-    if (firstRange.current) { firstRange.current = false; return; }
+    if (initialRangeKey.current === rangeKey) return;
+    initialRangeKey.current = null;
     void refresh();
-  }, [refresh]);
+  }, [rangeKey, refresh]);
   useEffect(() => () => { request.current?.abort(); }, []);
 
   const updateServiceDraft = useCallback((id: string, patch: Partial<ServiceForm>) => {
@@ -349,20 +364,24 @@ export function ClinicScheduleClient({ clinicId, locationId, initialSchedule, ca
       {
         format: 'JSON',
         scope: 'SCHEDULE',
-        rowsCount: schedule.slots.length,
+        rowsCount: periodSlots.length,
       },
     ).catch(() => false);
     if (!audited) setNotice('Экспорт выполнен, но audit временно недоступен.');
     downloadText(
       `vethelp-schedule-${locationId}-${new Date().toISOString().slice(0, 10)}.json`,
       'application/json;charset=utf-8',
-      JSON.stringify(schedule, null, 2),
+      JSON.stringify({
+        ...schedule,
+        slots: periodSlots,
+        doctorShifts: schedule.doctorShifts?.filter(shift => shift.startsAt >= range.from && shift.startsAt < range.to),
+      }, null, 2),
     );
-  }, [bookingCoordinator, clinicId, locationId, schedule]);
+  }, [bookingCoordinator, clinicId, locationId, periodSlots, range.from, range.to, schedule]);
 
   const exportCsv = useCallback(async () => {
     const header = ['slot_id', 'starts_at', 'ends_at', 'service', 'staff', 'resource', 'state', 'status', 'capacity', 'booked_count', 'held_count', 'source', 'integration_mode', 'version'];
-    const rows = schedule.slots.map((slot) => [
+    const rows = periodSlots.map((slot) => [
       slot.id,
       slot.startsAt,
       slot.endsAt,
@@ -391,7 +410,7 @@ export function ClinicScheduleClient({ clinicId, locationId, initialSchedule, ca
     ).catch(() => false);
     if (!audited) setNotice('Экспорт выполнен, но audit временно недоступен.');
     downloadText(`vethelp-slots-${locationId}-${new Date().toISOString().slice(0, 10)}.csv`, 'text/csv;charset=utf-8', csv);
-  }, [bookingCoordinator, clinicId, locationId, schedule.slots]);
+  }, [bookingCoordinator, clinicId, locationId, periodSlots]);
 
   const createPeriod = useCallback(async () => {
     if (busy) return;
@@ -405,8 +424,8 @@ export function ClinicScheduleClient({ clinicId, locationId, initialSchedule, ca
         }),
         body: JSON.stringify({
           periodType: newPeriod.periodType,
-          startsAt: new Date(newPeriod.startsAt).toISOString(),
-          endsAt: new Date(newPeriod.endsAt).toISOString(),
+          startsAt: clinicLocalInstant(newPeriod.startsAt,zone),
+          endsAt: clinicLocalInstant(newPeriod.endsAt,zone),
           staffId: newPeriod.staffId || null,
           resourceId: newPeriod.resourceId || null,
           reason: newPeriod.reason || null,
@@ -414,8 +433,8 @@ export function ClinicScheduleClient({ clinicId, locationId, initialSchedule, ca
       });
       const payload = await response.json().catch(() => null) as { code?: string } | null;
       if (response.ok) {
-        setNotice('Период расписания создан и зафиксирован в audit.');
-        setNewPeriod(defaultPeriodForm());
+        setNotice('Период расписания создан.');
+        setNewPeriod(defaultPeriodForm(zone));
         await refresh();
         return;
       }
@@ -508,7 +527,7 @@ export function ClinicScheduleClient({ clinicId, locationId, initialSchedule, ca
       });
       const payload = await response.json().catch(() => null) as { code?: string; id?: string } | null;
       if (response.ok) {
-        setNotice('Услуга создана и зафиксирована в audit.');
+        setNotice('Услуга создана.');
         setNewService(defaultServiceForm());
         await refresh();
         if (payload?.id) setServiceId(payload.id);
@@ -543,7 +562,7 @@ export function ClinicScheduleClient({ clinicId, locationId, initialSchedule, ca
       });
       const payload = await response.json().catch(() => null) as { code?: string } | null;
       if (response.ok) {
-        setNotice('Услуга обновлена и зафиксирована в audit.');
+        setNotice('Услуга обновлена.');
         await refresh();
         return;
       }
@@ -583,7 +602,7 @@ export function ClinicScheduleClient({ clinicId, locationId, initialSchedule, ca
       });
       const payload = await response.json().catch(() => null) as { code?: string; id?: string } | null;
       if (response.ok) {
-        setNotice('Специалист создан и зафиксирован в audit.');
+        setNotice('Специалист создан.');
         setNewStaff(defaultStaffForm());
         await refresh();
         if (payload?.id) setStaffId(payload.id);
@@ -618,7 +637,7 @@ export function ClinicScheduleClient({ clinicId, locationId, initialSchedule, ca
       });
       const payload = await response.json().catch(() => null) as { code?: string } | null;
       if (response.ok) {
-        setNotice('Специалист обновлен и зафиксирован в audit.');
+        setNotice('Специалист обновлен.');
         await refresh();
         return;
       }
@@ -658,7 +677,7 @@ export function ClinicScheduleClient({ clinicId, locationId, initialSchedule, ca
       });
       const payload = await response.json().catch(() => null) as { code?: string; id?: string } | null;
       if (response.ok) {
-        setNotice('Ресурс создан и зафиксирован в audit.');
+        setNotice('Ресурс создан.');
         setNewResource(defaultResourceForm());
         await refresh();
         if (payload?.id) setResourceId(payload.id);
@@ -693,7 +712,7 @@ export function ClinicScheduleClient({ clinicId, locationId, initialSchedule, ca
       });
       const payload = await response.json().catch(() => null) as { code?: string } | null;
       if (response.ok) {
-        setNotice('Ресурс обновлен и зафиксирован в audit.');
+        setNotice('Ресурс обновлен.');
         await refresh();
         return;
       }
@@ -721,7 +740,7 @@ export function ClinicScheduleClient({ clinicId, locationId, initialSchedule, ca
 
   const createManualSlot = useCallback(async () => {
     if (!serviceId || busy || readFailed || loadingPeriod) return;
-    const start = Date.parse(startsAt), end = Date.parse(endsAt);
+    let start:number,end:number;try{start=Date.parse(clinicLocalInstant(startsAt,zone));end=Date.parse(clinicLocalInstant(endsAt,zone));}catch{setNotice('Укажите корректное начало и конец в часовом поясе филиала.');return;}
     if (!Number.isFinite(start) || !Number.isFinite(end) || start <= Date.now() || end <= start || !Number.isInteger(capacity) || capacity < 1 || capacity > 50) {
       setNotice('Укажите будущее начало, конец позже начала и вместимость от 1 до 50.');
       return;
@@ -738,8 +757,8 @@ export function ClinicScheduleClient({ clinicId, locationId, initialSchedule, ca
           serviceId,
           staffId: staffId || null,
           resourceId: resourceId || null,
-          startsAt: new Date(startsAt).toISOString(),
-          endsAt: new Date(endsAt).toISOString(),
+          startsAt: clinicLocalInstant(startsAt,zone),
+          endsAt: clinicLocalInstant(endsAt,zone),
           capacity,
         }),
       });
@@ -747,14 +766,16 @@ export function ClinicScheduleClient({ clinicId, locationId, initialSchedule, ca
         setNotice(response.status === 403 ? 'Нет права создавать окна в этом филиале. Обновите доступ.' : response.status === 409 ? 'Окно конфликтует с текущими данными. Обновите расписание и проверьте доступность.' : 'Не удалось создать окно. Проверьте время, услугу и доступ.');
         return;
       }
-      setNotice('Ручное окно создано и зафиксировано в audit.');
-      await refresh();
+      setNotice('Ручное окно создано.');
+      const publishedDate = clinicInputValue(new Date(start), zone).slice(0, 10);
+      if (publishedDate === viewDate) await refresh();
+      else setViewDate(publishedDate);
     } catch {
       setNotice('Не удалось подтвердить создание окна. Обновите расписание перед повторной отправкой.');
     } finally {
       setBusy(false);
     }
-  }, [bookingCoordinator, busy, capacity, clinicId, endsAt, locationId, refresh, resourceId, serviceId, staffId, startsAt, readFailed, loadingPeriod]);
+  }, [bookingCoordinator, busy, capacity, clinicId, endsAt, locationId, refresh, resourceId, serviceId, staffId, startsAt, readFailed, loadingPeriod, viewDate, zone]);
 
   const blackout = useCallback(async (slot: ClinicScheduleSlot) => {
     if (busy) return;
@@ -902,7 +923,7 @@ export function ClinicScheduleClient({ clinicId, locationId, initialSchedule, ca
         setNotice('Не удалось сохранить рабочие часы.');
         return;
       }
-      setNotice('Рабочие часы обновлены и зафиксированы в audit.');
+      setNotice('Рабочие часы обновлены.');
       await refresh();
     } catch {
       setNotice('Нет связи с VetHelp. Рабочие часы не сохранены.');
@@ -923,19 +944,19 @@ export function ClinicScheduleClient({ clinicId, locationId, initialSchedule, ca
             <p className="mt-2 text-sm text-slate-600">Просматривайте приёмы, свободное время и загрузку врачей. Занятые окна защищены от изменения.</p>
           </div>
           <div className="flex flex-wrap gap-2">
-            <button type="button" onClick={() => void exportJson()} className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50">JSON</button>
-            <button type="button" onClick={() => void exportCsv()} className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50">CSV</button>
+            <button type="button" onClick={() => void exportJson()} disabled={loadingPeriod || readFailed} className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50">JSON</button>
+            <button type="button" onClick={() => void exportCsv()} disabled={loadingPeriod || readFailed} className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50">CSV</button>
             <button type="button" onClick={() => void refresh()} className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50">Обновить</button>
           </div>
         </header>
 
         <nav aria-label="Управление доступностью" className="vh-product-quick-actions my-4">
-          <a href="#schedule-view">Приёмы</a><a href="#schedule-shifts">Смены врачей</a><a href="#schedule-services">Услуги и цены</a><a href="#schedule-staff">Специалисты</a><a href="#schedule-resources">Ресурсы</a><a href="#schedule-hours">Рабочие часы</a><a href="#schedule-publish">Создать окно</a><a href="#schedule-periods">Ограничения</a>
+          <a href="#schedule-view">Приёмы</a><a href="#schedule-shifts" onClick={()=>document.getElementById('schedule-config')?.setAttribute('open','')}>Смены врачей</a><a href="#schedule-services" onClick={()=>document.getElementById('schedule-config')?.setAttribute('open','')}>Услуги и цены</a><a href="#schedule-staff" onClick={()=>document.getElementById('schedule-config')?.setAttribute('open','')}>Специалисты</a><a href="#schedule-resources" onClick={()=>document.getElementById('schedule-config')?.setAttribute('open','')}>Ресурсы</a><a href="#schedule-hours" onClick={()=>document.getElementById('schedule-config')?.setAttribute('open','')}>Рабочие часы</a><a href="#schedule-publish" onClick={()=>document.getElementById('schedule-config')?.setAttribute('open','')}>Создать окно</a><a href="#schedule-periods" onClick={()=>document.getElementById('schedule-config')?.setAttribute('open','')}>Ограничения</a>
         </nav>
         {notice ? <div className="mt-4 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-700" role="status">{notice}</div> : null}
 
         <section id="schedule-view" aria-label="Просмотр расписания" className="mt-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-          <h2 className="text-lg font-semibold">Приёмы и свободные окна</h2><p className="mt-1 text-sm text-slate-600">Дата и время показаны в часовом поясе устройства: {Intl.DateTimeFormat().resolvedOptions().timeZone}. Часовой пояс филиала уточняйте в клинике.</p>
+          <h2 className="text-lg font-semibold">Приёмы и свободные окна</h2><p className="mt-1 text-sm text-slate-600">Время филиала: {timezoneLabel(schedule.timezone??'UTC')}.</p>
           <div className="vh-product-schedule-filters mt-4">
             <label className="grid gap-1 text-sm">Начало периода<input aria-label="Дата расписания" type="date" value={viewDate} onChange={event => { if (event.target.value && Number.isFinite(Date.parse(event.target.value))) setViewDate(event.target.value); }} className="min-h-11 rounded-lg border border-slate-300 p-2"/></label>
             <div className="flex gap-2" aria-label="Длительность периода">{[[1,'День'],[7,'Неделя'],[14,'14 дней']].map(([days,label]) => <button key={days} type="button" aria-pressed={viewDays === days} onClick={()=>setViewDays(Number(days))} className={`rounded-lg border px-3 py-2 text-sm ${viewDays === days ? 'bg-blue-700 text-white' : 'border-slate-300'}`}>{label}</button>)}</div>
@@ -952,7 +973,7 @@ export function ClinicScheduleClient({ clinicId, locationId, initialSchedule, ca
             <div className="px-6 py-16 text-center text-sm text-slate-600">В выбранном периоде и с этими фильтрами окон нет.</div>
           ) : (
             <div className="overflow-x-auto">
-              <table aria-label="Приёмы и свободные окна" className="vh-product-table min-w-full table-fixed border-collapse text-left">
+              <table aria-label="Приёмы и свободные окна" className="vh-parity-schedule-table vh-product-table min-w-full table-fixed border-collapse text-left">
                 <thead className="bg-slate-50 text-xs font-semibold uppercase tracking-wide text-slate-500">
                   <tr>
                     <th className="w-44 px-4 py-3">Время</th>
@@ -976,7 +997,7 @@ export function ClinicScheduleClient({ clinicId, locationId, initialSchedule, ca
                       className={`vh-schedule-slot-row border-t border-slate-200 ${slotSelected ? 'vh-schedule-slot-row--selected' : ''} ${slotBusy ? 'vh-schedule-slot-row--busy' : ''}`}
                     >
                       <td data-label="Время" className="px-4 py-4 align-top"><p className="text-sm font-semibold text-slate-950">{dt(slot.startsAt)}</p><p className="mt-1 text-xs text-slate-600">{tm(slot.startsAt)}-{tm(slot.endsAt)}</p></td>
-                      <td data-label="Услуга" className="px-4 py-4 align-top text-sm text-slate-700">{slot.service?.displayName ?? 'Услуга не указана'}</td>
+                      <td data-label="Услуга" className="px-4 py-4 align-top text-sm text-slate-700">{serviceDisplay(slot.service?.displayName ?? 'Услуга не указана').name}</td>
                       <td data-label="Специалист / ресурс" className="px-4 py-4 align-top text-sm text-slate-700"><p>{slot.staff?.displayName ?? 'Специалист не задан'}</p><p className="mt-1 text-xs text-slate-500">{slot.resource?.displayName ?? 'Ресурс не задан'}</p></td>
                       <td data-label="Статус" className="px-4 py-4 align-top">
                         {slotBusy ? (
@@ -987,6 +1008,7 @@ export function ClinicScheduleClient({ clinicId, locationId, initialSchedule, ca
                         ) : (
                           <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${slot.state === 'CLOSED' ? 'bg-slate-100 text-slate-700' : slot.status === 'LOCKED_BY_HOLD' ? 'bg-violet-50 text-violet-800' : 'bg-emerald-50 text-emerald-700'}`}>{statusLabel(slot)}</span>
                         )}
+                        {slot.clinicalAppointments?.map(a=><div key={a.appointmentId} className="mt-2 text-xs text-slate-700"><p>Врач: {a.assignedDoctor??'Не назначен'}</p><p>Приём: {({NOT_STARTED:'Не начался',IN_PROGRESS:'Идёт',COMPLETED:'Завершён',INCOMPLETE:'Не завершён',NO_SHOW:'Неявка'} as Record<string,string>)[a.appointmentState==='NO_SHOW'?'NO_SHOW':a.visitState]??'Статус уточняется'}</p><p>Заключение: {({NOT_CREATED:'Не создано',DRAFT:'Готовится',PUBLISHED:'Опубликовано'} as Record<string,string>)[a.documentState]??'Статус уточняется'}</p></div>)}
                         {slot.bookingHold ? <p className="mt-2 text-xs text-slate-600">{slot.bookingHold.state === 'CONFIRMED' ? 'Запись подтверждена' : slot.bookingHold.state === 'MANUAL_CONFIRM_PENDING' ? 'Заявка ожидает решения' : slot.bookingHold.state === 'COMPLETED' ? 'Приём завершён' : slot.bookingHold.state === 'REJECTED' ? 'Заявка отклонена' : slot.bookingHold.state === 'EXPIRED' ? 'Срок заявки истёк' : slot.bookingHold.state === 'RELEASED' ? 'Заявка отменена' : 'Проверьте статус записи'}</p> : null}
                       </td>
                       <td data-label="Вместимость" className="px-4 py-4 align-top text-sm text-slate-700">{slot.bookedCount} записей · {slot.heldCount} заявок · мест {slot.capacity}</td>
@@ -1028,11 +1050,11 @@ export function ClinicScheduleClient({ clinicId, locationId, initialSchedule, ca
             </div>
           )}
         </div>
-        <h2 className="mt-8 text-xl font-semibold">Настройки расписания филиала</h2>
+        <details id="schedule-config" className="vh-parity-config"><summary>Настройки расписания филиала</summary>
         <p className="mt-2 text-sm text-slate-600">Порядок подготовки: услуга → специалист и ресурс при необходимости → будущее окно. Рабочие часы сами по себе не создают доступное время. Изменения доступны администратору и регистратору в разрешённом филиале.</p>
         <fieldset disabled={busy || readFailed || loadingPeriod} className="min-w-0 disabled:opacity-60" aria-label="Настройки доступности">
         {readFailed || loadingPeriod ? <p className="mt-3 text-violet-700">Настройки недоступны до успешного обновления расписания.</p> : null}
-        <DoctorShiftInventory shifts={schedule.doctorShifts} slots={visibleSlots} staffId={viewStaff} timezone={schedule.timezone} loading={loadingPeriod} failed={readFailed}/>
+        <DoctorShiftInventory shifts={schedule.doctorShifts?.filter(shift=>shift.startsAt>=range.from&&shift.startsAt<range.to)} slots={visibleSlots} staffId={viewStaff} timezone={schedule.timezone} loading={loadingPeriod} failed={readFailed}/>
 
         <section id="schedule-hours" aria-label="Рабочие часы" className="mt-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
           <div className="flex items-center justify-between gap-3">
@@ -1065,7 +1087,7 @@ export function ClinicScheduleClient({ clinicId, locationId, initialSchedule, ca
               <h2 className="text-lg font-semibold text-slate-950">Услуги локации</h2>
               <p className="mt-1 text-sm text-slate-600">Сохранённые активные услуги видны владельцам. Цена ориентировочная; публикация доступного времени выполняется отдельно.</p>
             </div>
-            <div className="grid gap-2 sm:grid-cols-7 w-full">
+            <div className="vh-parity-inventory-form grid gap-2 sm:grid-cols-7 w-full">
               <label className="min-w-0 grid gap-1 text-sm text-slate-700"><span>Код услуги</span><input type="text" aria-label="Код новой услуги" value={newService.code} onChange={(event) => setNewService((current) => ({ ...current, code: event.target.value }))} placeholder="code" className="min-w-0 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" /></label>
               <label className="sm:col-span-2 min-w-0 grid gap-1 text-sm text-slate-700"><span>Название услуги</span><input type="text" aria-label="Название новой услуги" value={newService.displayName} onChange={(event) => setNewService((current) => ({ ...current, displayName: event.target.value }))} placeholder="Название" className="min-w-0 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" /></label>
               <label className="min-w-0 grid gap-1 text-sm text-slate-700"><span>Длительность, мин</span><input type="number" min={5} max={480} value={newService.durationMinutes} onChange={(event) => setNewService((current) => ({ ...current, durationMinutes: Number(event.target.value) }))} aria-label="Длительность услуги" className="min-w-0 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" /></label>
@@ -1076,7 +1098,7 @@ export function ClinicScheduleClient({ clinicId, locationId, initialSchedule, ca
               </button>
             </div>
           </div>
-          <div className="mt-4 overflow-x-auto">
+          <div tabIndex={0} role="region" aria-label="Прокрутка: Услуги и цены" className="mt-4 overflow-x-auto focus-visible:outline-2 focus-visible:outline-blue-700">
             <table aria-label="Услуги и цены" className="vh-product-table vh-product-edit-table min-w-full table-fixed border-collapse text-left">
               <thead className="border-y border-slate-200 bg-slate-50 text-xs font-semibold uppercase tracking-wide text-slate-500">
                 <tr>
@@ -1129,7 +1151,7 @@ export function ClinicScheduleClient({ clinicId, locationId, initialSchedule, ca
               <button type="button" disabled={busy || !newStaff.code || !newStaff.displayName} onClick={() => void createStaff()} className="rounded-lg bg-blue-700 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-800 disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-600">Добавить</button>
             </div>
           </div>
-          <div className="mt-4 overflow-x-auto">
+          <div tabIndex={0} role="region" aria-label="Прокрутка: Справочник специалистов" className="mt-4 overflow-x-auto focus-visible:outline-2 focus-visible:outline-blue-700">
             <table aria-label="Справочник специалистов" className="vh-product-table vh-product-edit-table min-w-full table-fixed border-collapse text-left">
               <thead className="border-y border-slate-200 bg-slate-50 text-xs font-semibold uppercase tracking-wide text-slate-500">
                 <tr>
@@ -1173,7 +1195,7 @@ export function ClinicScheduleClient({ clinicId, locationId, initialSchedule, ca
               <button type="button" disabled={busy || !newResource.code || !newResource.displayName} onClick={() => void createResource()} className="rounded-lg bg-blue-700 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-800 disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-600">Добавить</button>
             </div>
           </div>
-          <div className="mt-4 overflow-x-auto">
+          <div tabIndex={0} role="region" aria-label="Прокрутка: Справочник ресурсов" className="mt-4 overflow-x-auto focus-visible:outline-2 focus-visible:outline-blue-700">
             <table aria-label="Справочник ресурсов" className="vh-product-table vh-product-edit-table min-w-full table-fixed border-collapse text-left">
               <thead className="border-y border-slate-200 bg-slate-50 text-xs font-semibold uppercase tracking-wide text-slate-500">
                 <tr>
@@ -1210,7 +1232,7 @@ export function ClinicScheduleClient({ clinicId, locationId, initialSchedule, ca
               <h2 className="text-lg font-semibold text-slate-950">Периоды расписания</h2>
               <p className="mt-1 text-sm text-slate-600">Блокировка и отпуск закрывают пустые пересекающиеся окна. Отмена ограничения не означает автоматического открытия окна.</p>
             </div>
-            <div className="grid gap-2 sm:grid-cols-7 w-full">
+            <div className="vh-parity-inventory-form grid gap-2 sm:grid-cols-7 w-full">
               <select aria-label="Тип ограничения" value={newPeriod.periodType} onChange={(event) => setNewPeriod((current) => ({ ...current, periodType: event.target.value as PeriodForm['periodType'] }))} className="rounded-lg border border-slate-300 px-3 py-2 text-sm">
                 <option value="BLACKOUT">Blackout</option>
                 <option value="VACATION">Отпуск</option>
@@ -1230,7 +1252,7 @@ export function ClinicScheduleClient({ clinicId, locationId, initialSchedule, ca
               <button type="button" disabled={busy || !newPeriod.startsAt || !newPeriod.endsAt || (newPeriod.periodType === 'VACATION' && !newPeriod.staffId)} onClick={() => void createPeriod()} className="rounded-lg bg-blue-700 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-800 disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-600">Создать</button>
             </div>
           </div>
-          <div className="mt-4 overflow-x-auto">
+          <div tabIndex={0} role="region" aria-label="Прокрутка: периоды недоступности" className="mt-4 overflow-x-auto focus-visible:outline-2 focus-visible:outline-blue-700">
             <table aria-label="Ограничения расписания" className="vh-product-table vh-product-edit-table min-w-full table-fixed border-collapse text-left">
               <thead className="border-y border-slate-200 bg-slate-50 text-xs font-semibold uppercase tracking-wide text-slate-500">
                 <tr>
@@ -1261,12 +1283,12 @@ export function ClinicScheduleClient({ clinicId, locationId, initialSchedule, ca
         </section>
 
         <section id="schedule-publish" aria-label="Добавить ручное окно" className="mt-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
-          <h2 className="text-lg font-semibold text-slate-950">Добавить ручное окно</h2><p className="mt-2 text-sm text-slate-600">После сохранения окно проверяется сервером и становится доступным по правилам филиала. Время вводится в часовом поясе устройства. Не создавайте пересекающиеся окна для одного специалиста или ресурса.</p>
-          <div className="mt-4 grid gap-3 md:grid-cols-6">
+          <h2 className="text-lg font-semibold text-slate-950">Добавить ручное окно</h2><p className="mt-2 text-sm text-slate-600">После сохранения окно проверяется сервером и становится доступным по правилам филиала. Время вводится {schedule.timezone ? `в часовом поясе филиала (${zone})` : 'в UTC: часовой пояс филиала не передан сервером'}. Не создавайте пересекающиеся окна для одного специалиста или ресурса.</p>
+          <div className="vh-parity-manual-form mt-4 grid gap-3">
             <label className="md:col-span-2">
               <span className="text-xs font-semibold uppercase tracking-wide text-slate-500">Услуга</span>
               <select aria-label="Услуга" value={serviceId} onChange={(event) => setServiceId(event.target.value)} className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm">
-                {activeServices.map((service) => <option key={service.id} value={service.id}>{service.displayName}</option>)}
+                {activeServices.map((service) => <option key={service.id} value={service.id}>{serviceDisplay(service.displayName).name}</option>)}
               </select>
             </label>
             <label>
@@ -1313,7 +1335,7 @@ export function ClinicScheduleClient({ clinicId, locationId, initialSchedule, ca
           <textarea aria-label="JSON окон для импорта" value={importJson} onChange={(event) => setImportJson(event.target.value)} rows={8} spellCheck={false} className="mt-4 w-full rounded-lg border border-slate-300 px-3 py-2 font-mono text-sm text-slate-800" />
         </section>
 
-        </fieldset>
+        </fieldset></details>
       </section>
       {capacityDialog ? (
         <div className="fixed inset-0 z-50" role="dialog" aria-modal="true" aria-labelledby="capacity-dialog-title">

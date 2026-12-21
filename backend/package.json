@@ -7,6 +7,7 @@
     "start": "node dist/src/main.js",
     "start:dev": "ts-node src/main.ts",
     "test": "jest --runInBand --passWithNoTests",
+    "doctor-consent:record": "ts-node scripts/record-doctor-publication-consent.ts",
     "migrate:create": "node-pg-migrate create --migrations-dir migrations/node-pg --migration-file-language js",
     "migrate:up": "node-pg-migrate up --migrations-dir migrations/node-pg --migrations-schema public --migrations-table schema_migrations --single-transaction && node scripts/verify-migration-checksums.cjs --write-missing",
     "migrate:down": "node-pg-migrate down --migrations-dir migrations/node-pg --migrations-schema public --migrations-table schema_migrations --single-transaction",

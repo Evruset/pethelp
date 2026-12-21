@@ -14,6 +14,8 @@ it('keeps technical failure distinct and retryable', async () => {
 });
 it('renders a true empty state', async () => {
   const empty=await render(<PetJourneyScreen />); expect(empty.getByText('У вас пока нет питомцев')).toBeTruthy();
+  expect(empty.queryByText('Выберите одного питомца, чтобы продолжить')).toBeNull();
+  expect(empty.queryByRole('button',{name:'Продолжить'})).toBeNull();
 });
 
 it('creates from the zero state and leaves selection authoritative to the provider', async () => {
@@ -27,7 +29,7 @@ it('shows exactly one selected pet in an N list and permits explicit change', as
     {petId:'11111111-1111-4111-8111-111111111111',name:'Ася',species:'CAT',createdAt:'2026-01-01',updatedAt:'2026-01-01'},
     {petId:'22222222-2222-4222-8222-222222222222',name:'Рекс',species:'DOG',createdAt:'2026-01-02',updatedAt:'2026-01-02'},
   ]; mockJourney.selectedPetId=mockJourney.pets[0].petId;
-  const screen=await render(<PetJourneyScreen />); const radios=screen.getAllByRole('radio'); expect(radios.filter((item)=>item.props.accessibilityState?.selected)).toHaveLength(1); await act(async()=>fireEvent.press(screen.getByText('Рекс'))); expect(mockJourney.select).toHaveBeenCalledWith(mockJourney.pets[1].petId);
+  const screen=await render(<PetJourneyScreen />); const radios=screen.getAllByRole('radio'); expect(radios.filter((item)=>item.props.accessibilityState?.checked)).toHaveLength(1); await act(async()=>fireEvent.press(screen.getByText('Рекс'))); expect(mockJourney.select).toHaveBeenCalledWith(mockJourney.pets[1].petId);
 });
 
 it('announces stale selection and hands exactly one selected pet to continuation', async () => {

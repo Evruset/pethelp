@@ -1,6 +1,6 @@
 import { BadRequestException, Body, Controller, Delete, Get, Headers, NotFoundException, Param, ParseUUIDPipe, Patch, Post, Query, Res, StreamableFile, UploadedFile, UseGuards, UseInterceptors } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
-import { ApiBearerAuth, ApiBody, ApiConsumes, ApiCreatedResponse, ApiHeader, ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { ApiBearerAuth, ApiBody, ApiConsumes, ApiCreatedResponse, ApiHeader, ApiOkResponse, ApiOperation, ApiTags, ApiServiceUnavailableResponse } from '@nestjs/swagger';
 import type { Response } from 'express';
 import { CurrentUser } from './current-user.decorator';
 import { JwtAuthGuard } from './jwt-auth.guard';
@@ -27,7 +27,7 @@ export class OwnerPetController {
     return this.pets.list(owner, includeArchived === 'true');
   }
 
-  @Get(':petId/diary')
+  @Get(':petId/diary') @ApiServiceUnavailableResponse({description:'Retryable coherent document admission; no partial disclosure',schema:{type:'object',additionalProperties:false,required:['code'],properties:{code:{type:'string',enum:['DOCUMENT_ADMISSION_RETRY']}}}})
   @ApiOperation({ summary: 'Единая owner-scoped хронология питомца' })
   async diary(
     @CurrentUser() owner: JwtPayload,

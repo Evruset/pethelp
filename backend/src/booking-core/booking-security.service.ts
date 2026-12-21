@@ -13,8 +13,10 @@ import { ConfirmHoldResult, HoldRow, ReleaseHoldResult, RequestCancellationResul
 
 interface LockedHoldAndSlot {
   hold_id: string;
-  hold_owner_id: string;
-  hold_pet_id: string;
+  hold_owner_id:string|null;
+  hold_pet_id:string|null;
+  hold_subject_kind?:'OWNER'|'GUEST';
+  hold_guest_context_id?:string|null;
   hold_state: HoldRow['state'];
   hold_expires_at: Date;
   hold_confirmation_sla_expires_at: Date | null;
@@ -35,7 +37,7 @@ interface LockedHoldAndSlot {
 interface ReleaseHoldRow {
   id: string;
   slot_id: string;
-  owner_id: string;
+  owner_id: string|null;
   state: HoldRow['state'];
   expires_at: Date;
   alternative_slot_id: string | null;
@@ -123,10 +125,10 @@ export class BookingSecurityService {
             AND booked_count < capacity
         `, [slot.id]);
         const appointment = await client.query<{ id: string; version: number }>(`
-          INSERT INTO booking_schema.appointments (hold_id, owner_id, pet_id, clinic_location_id, slot_id)
-          VALUES ($1::uuid, $2::uuid, $3::uuid, $4::uuid, $5::uuid)
+          INSERT INTO booking_schema.appointments (hold_id,owner_id,pet_id,clinic_location_id,slot_id,subject_kind,guest_context_id)
+          VALUES ($1::uuid,$2::uuid,$3::uuid,$4::uuid,$5::uuid,$6,$7::uuid)
           RETURNING id, version
-        `, [hold.id, hold.owner_id, hold.pet_id, slot.clinic_location_id, slot.id]);
+        `, [hold.id,hold.owner_id,hold.pet_id,slot.clinic_location_id,slot.id,hold.subject_kind??'OWNER',hold.guest_context_id??null]);
         const result: ConfirmHoldResult = { holdId: hold.id, appointmentId: appointment.rows[0].id, state: 'CONFIRMED', slotId: slot.id, correlationId: input.correlationId };
 
         const appointmentEvent = await client.query<{ id: string }>(`
@@ -134,8 +136,8 @@ export class BookingSecurityService {
           VALUES ($1::uuid, $2::uuid, 'CONFIRMED', 'CLINIC_EMPLOYEE', $3::uuid, $4::uuid, $5::jsonb)
           RETURNING id
         `, [result.appointmentId, hold.id, input.employee.sub, input.correlationId, JSON.stringify({ slotId: slot.id, clinicLocationId: slot.clinic_location_id })]);
-        await this.writeOutbox(client, 'booking.confirmed.v1', input.correlationId, hold.id, updatedHold.rows[0].version, { ...result, employeeId: input.employee.sub, clinicLocationId: slot.clinic_location_id });
-        if (this.patientAssociation) {
+        await this.writeOutbox(client, 'booking.confirmed.v1', input.correlationId, hold.id, updatedHold.rows[0].version, {...result,employeeId:input.employee.sub,clinicLocationId:slot.clinic_location_id,...(hold.subject_kind==='GUEST'?{subjectKind:'GUEST',guestContextId:hold.guest_context_id}:{})});
+        if(this.patientAssociation&&hold.subject_kind!=='GUEST'&&hold.pet_id){
           const scope = await client.query<{ clinic_id: string; consent_id: string | null }>(`
             SELECT location.clinic_id::text,
                    consent.id::text AS consent_id
@@ -341,6 +343,8 @@ export class BookingSecurityService {
           throw DomainErrors.bookingVersionStale();
         }
 
+        if((await client.query('SELECT id FROM clinical_schema.visits WHERE booking_hold_id=$1',[hold.id])).rows[0])throw DomainErrors.invalidTransition();
+
         const pilotConfirmedCancellation = mvpScope.pilot && hold.state === 'CONFIRMED';
         const externallyCancelled = ['CONFIRMED', 'MIS_HELD', 'MIS_RESERVATION_PENDING', 'MIS_RECONCILIATION_PENDING'].includes(hold.state);
         const locallyReleasable = ['MANUAL_CONFIRM_PENDING', 'ALTERNATIVE_PENDING'].includes(hold.state);
@@ -479,7 +483,7 @@ export class BookingSecurityService {
 
   private async lockHoldAndSlot(client: PoolClient, holdId: string): Promise<LockedHoldAndSlot | undefined> {
     const result = await client.query<LockedHoldAndSlot>(`
-      SELECT h.id AS hold_id, h.owner_id AS hold_owner_id, h.pet_id AS hold_pet_id, h.state AS hold_state,
+      SELECT h.id AS hold_id, h.owner_id AS hold_owner_id, h.pet_id AS hold_pet_id,h.subject_kind AS hold_subject_kind,h.guest_context_id AS hold_guest_context_id,h.state AS hold_state,
              h.expires_at AS hold_expires_at, h.confirmation_sla_expires_at AS hold_confirmation_sla_expires_at,
              h.state_changed_at AS hold_state_changed_at, h.version AS hold_version, h.created_at AS hold_created_at,
              s.id AS slot_id, s.clinic_location_id, s.starts_at AS slot_starts_at, s.ends_at AS slot_ends_at,
@@ -534,7 +538,7 @@ export class BookingSecurityService {
       id: row.hold_id,
       slot_id: row.slot_id,
       owner_id: row.hold_owner_id,
-      pet_id: row.hold_pet_id,
+      pet_id:row.hold_pet_id,subject_kind:row.hold_subject_kind,guest_context_id:row.hold_guest_context_id,
       state: row.hold_state,
       expires_at: row.hold_expires_at,
       confirmation_sla_expires_at: row.hold_confirmation_sla_expires_at,

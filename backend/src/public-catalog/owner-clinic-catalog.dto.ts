@@ -1,4 +1,4 @@
-import { ApiProperty } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 
 export class OwnerClinicCatalogItemDto {
   @ApiProperty({ format: 'uuid' }) clinicId!: string;
@@ -20,6 +20,7 @@ export class OwnerClinicServicePriceDto {
 }
 
 export class OwnerClinicServiceDto {
+  @ApiPropertyOptional({type:String,isArray:true,nullable:true,description:'Null means no species restriction; empty list supports no species.'}) supportedSpecies?:string[]|null;
   @ApiProperty({ format: 'uuid' }) serviceId!: string;
   @ApiProperty() name!: string;
   @ApiProperty({ type: OwnerClinicServicePriceDto }) price!: OwnerClinicServicePriceDto;
@@ -45,6 +46,7 @@ export class OwnerAvailabilitySlotDto {
 }
 
 export class OwnerAvailabilityDto {
+  @ApiProperty({enum:['MANUAL_REQUEST','AUTO_CONFIRM_PUBLISHED_SLOT']}) confirmationMode!: 'MANUAL_REQUEST'|'AUTO_CONFIRM_PUBLISHED_SLOT';
   @ApiProperty({ format: 'date-time' }) observedAt!: string;
   @ApiProperty() clinicName!: string;
   @ApiProperty() serviceName!: string;

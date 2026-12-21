@@ -22,3 +22,7 @@ test('BP-11 parser never forwards unknown medical/storage fields',()=>{
   const p=payload();p.clinicalSummary='private';p.owner.storageUrl='private';p.pet.medicalHistory='private';
   assert.doesNotMatch(JSON.stringify(parseClinicAppointmentDetail(p,expected)),/private|clinicalSummary|storageUrl|medicalHistory/);
 });
+test('guest contact remains separate from Owner and permits only an explicit guest null pet id',()=>{
+ const p=payload();p.subjectKind='GUEST';p.owner=null;p.pet.id=null;p.guestContact={displayName:'Test Guest',phone:'+79991234567',phoneVerified:false};const parsed=parseClinicAppointmentDetail(p,expected);assert.equal(parsed.subjectKind,'GUEST');assert.equal(parsed.owner,null);assert.equal(parsed.pet.id,null);assert.equal(parsed.guestContact.phoneVerified,false);
+ for(const change of [q=>delete q.subjectKind,q=>q.guestContact.phoneVerified=true,q=>q.owner={displayName:null,phone:'+79991234567'}]){const q=structuredClone(p);change(q);assert.throws(()=>parseClinicAppointmentDetail(q,expected),ClinicAppointmentsResponseError);}
+});

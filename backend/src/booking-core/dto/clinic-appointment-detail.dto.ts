@@ -25,7 +25,7 @@ export class ClinicAppointmentDetailOwnerDto {
 }
 
 export class ClinicAppointmentDetailPetDto {
-  @ApiProperty({ format: 'uuid' }) id!: string;
+  @ApiProperty({format:'uuid',nullable:true}) id!:string|null;
   @ApiProperty() displayName!: string;
   @ApiProperty() speciesLabel!: string;
   @ApiProperty({ type: String, nullable: true }) breed!: string | null;
@@ -41,6 +41,8 @@ export class ClinicAppointmentOperationsDto {
   @ApiProperty({type:'array',items:{type:'object',properties:{type:{type:'string'},at:{type:'string',format:'date-time'}}}}) events!:{type:string;at:string}[];
 }
 export class ClinicAppointmentDetailDto {
+  subjectKind?:'GUEST';
+  guestContact?:{displayName:string|null;phone:string|null;phoneVerified:false};
   @ApiProperty({type:ClinicAppointmentOperationsDto}) operations!:ClinicAppointmentOperationsDto;
   @ApiProperty({ format: 'uuid' }) clinicId!: string;
   @ApiProperty({ format: 'uuid' }) locationId!: string;

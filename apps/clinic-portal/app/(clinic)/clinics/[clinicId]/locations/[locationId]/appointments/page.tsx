@@ -1,3 +1,7 @@
+import {ClinicBookingJournal} from '@/components/appointments/ClinicBookingJournal';
+import {isProductSurfaceEnabled,resolveMvpProductScope} from '@/lib/config/mvp-product-scope';
+import {isJournalDay} from '@/lib/journal-day';
+import {isClinicWorkspaceHomeEnabled,isClinicPatientsRegistryEnabled} from '@/app/design-system/feature-flags';
 import { notFound } from 'next/navigation';
 import { ClinicAppointmentsRegistry } from '@/components/appointments/ClinicAppointmentsRegistry';
 import { isClinicAppointmentsRegistryEnabled } from '@/app/design-system/feature-flags';
@@ -6,7 +10,7 @@ import { getEffectiveSession, hasCapability, hasClinicScope } from '@/lib/auth/e
 
 export const dynamic = 'force-dynamic';
 
-type PageProps = { params: Promise<{ clinicId: string; locationId: string }> };
+type PageProps = { params: Promise<{ clinicId: string; locationId: string }>; searchParams:Promise<{view?:string;day?:string}> };
 
 function State({ denied = false }: { denied?: boolean }) {
   return (
@@ -26,16 +30,18 @@ function State({ denied = false }: { denied?: boolean }) {
   );
 }
 
-export default async function ClinicAppointmentsPage({ params }: PageProps) {
+export default async function ClinicAppointmentsPage({ params,searchParams }: PageProps) {
   if (!isClinicAppointmentsRegistryEnabled()) notFound();
   const { clinicId, locationId } = await params;
+  const query=await searchParams;
   const session = await getClinicSession();
   if (!session || !canAccessClinicLocation(session, clinicId, locationId)) return <State denied />;
   try {
     const effective = await getEffectiveSession(session);
-    if (!hasCapability(effective, 'appointment.registry.read')
+    if (!(hasCapability(effective, 'appointment.registry.read')||query.view!=='registry'&&isClinicWorkspaceHomeEnabled()&&hasCapability(effective,'booking.queue.read'))
       || !hasClinicScope(effective, clinicId, locationId)) return <State denied />;
-    return <ClinicAppointmentsRegistry clinicId={clinicId} locationId={locationId} />;
+    if(query.view==='registry'||!isClinicWorkspaceHomeEnabled())return <ClinicAppointmentsRegistry clinicId={clinicId} locationId={locationId} />;
+    return <ClinicBookingJournal clinicId={clinicId} locationId={locationId} initialDay={isJournalDay(query.day)?query.day:undefined} alternativeEnabled={isProductSurfaceEnabled('alternative-time')} auditEnabled={resolveMvpProductScope()==='LEGACY_COMPAT'} patientsEnabled={isClinicPatientsRegistryEnabled()} />;
   } catch {
     return <State />;
   }
