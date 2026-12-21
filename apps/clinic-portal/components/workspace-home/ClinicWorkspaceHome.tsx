@@ -105,7 +105,7 @@ export function ClinicWorkspaceHome({ clinicId, locationId,patientsEnabled=false
 
 function WorkspaceFeedback({ title, busy = false, alert = false, action, onAction }: { title: string; busy?: boolean; alert?: boolean; action?: string; onAction?: () => void }) {
   return <section className="vh-workspace-feedback" role={alert ? 'alert' : 'status'} aria-live={busy ? 'polite' : undefined} aria-busy={busy || undefined}>
-    <h2>{title}</h2>
+    <h1>{title}</h1>
     {action && <button className="vh-workspace-button" type="button" onClick={onAction}>{action}</button>}
   </section>;
 }
@@ -113,8 +113,10 @@ function WorkspaceFeedback({ title, busy = false, alert = false, action, onActio
 function WorkspaceContent({ snapshot, clinicId, locationId,patientsEnabled, stale, refreshing, loadedAt, onRefresh }: { patientsEnabled:boolean;snapshot: WorkspaceSnapshot; clinicId: string; locationId: string; stale: boolean; refreshing: boolean; loadedAt: number | null; onRefresh: (restoreFocus?: boolean) => void }) {
   const basePath = `/clinics/${clinicId}/locations/${locationId}`;
   const visible = snapshot.sections.filter((section) => section.availability !== 'NOT_AUTHORIZED');
+  const summaries = visible.filter((section) => section.availability !== 'NOT_CONFIGURED');
+  const unconfigured = visible.filter((section) => section.availability === 'NOT_CONFIGURED');
   const operational = visible.filter((section) => section.availability === 'AVAILABLE');
-  const operationalEmpty = operational.length > 0 && operational.every((section) => section.kind === 'QUEUE'
+  const operationalEmpty = !stale && operational.length > 0 && operational.length === summaries.length && operational.every((section) => section.kind === 'QUEUE'
     ? section.facts.waitingCount === 0 && section.facts.requiresActionCount === 0
     : section.facts.requiresActionCount === 0);
   const veterinarianOnly = visible.length === 1 && visible[0].kind === 'VETERINARIAN' && visible[0].availability === 'NOT_CONFIGURED';
@@ -130,11 +132,11 @@ function WorkspaceContent({ snapshot, clinicId, locationId,patientsEnabled, stal
     </header>
     <p className="sr-only" role="status" aria-live="polite">{refreshing ? 'Обновляем рабочее пространство.' : ''}</p>
     {stale && <div className="vh-workspace-banner" role="status"><strong>Данные могут быть устаревшими.</strong><span> Последнее успешное обновление: {lastUpdated}.</span><button type="button" onClick={() => onRefresh(true)} disabled={refreshing}>Повторить обновление</button></div>}
-    {operationalEmpty && <p className="vh-workspace-empty" role="status">В этой сводке нет доступных задач.</p>}
+    {operationalEmpty && <p className="vh-workspace-empty" role="status">Нет срочных задач {operational.length === 2 ? 'в очереди и приёмах' : operational[0].kind === 'QUEUE' ? 'в очереди' : 'в приёмах'}.</p>}
     {veterinarianOnly && <p className="vh-workspace-empty" role="status">Персональная сводка врача пока не подключена.</p>}
     {visible.length === 0 && <p className="vh-workspace-empty" role="status">Нет доступных сводок для этой учётной записи.</p>}
     <p className="text-sm text-slate-600">Сначала обработайте входящие заявки, затем проверьте приёмы и расписание. Подтверждённая запись ещё не означает завершённый приём.</p><WorkspaceQuickActions clinicId={clinicId} locationId={locationId} patientsEnabled={patientsEnabled}/>
-    <div className="vh-workspace-grid">{visible.filter(section=>section.kind==='QUEUE'||section.kind==='APPOINTMENTS').map((section) => <WorkspaceCard key={section.kind} section={section} basePath={basePath} zone={zone} zoneLabel={zoneLabel} />)}</div>
+    <div className="vh-workspace-grid">{[...summaries, ...unconfigured].map((section) => <WorkspaceCard key={section.kind} section={section} basePath={basePath} zone={zone} zoneLabel={zoneLabel} />)}</div>
 
   </main>;
 }

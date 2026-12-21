@@ -14,7 +14,7 @@ async function verify() {
   const expectedUser = 'vetora_crm_test';
   assert.equal(process.env.NODE_ENV, 'test');
   assert.equal(process.env.WORKERS_ENABLED, 'false');
-  assert.equal(url.hostname, 'postgres');
+  assert.ok(url.hostname === 'postgres' || (url.hostname === '127.0.0.1' && url.port), 'Use the dedicated Compose service or an explicit loopback port');
   assert.equal(url.pathname, '/' + expectedDatabase);
   assert.equal(url.username, expectedUser);
 

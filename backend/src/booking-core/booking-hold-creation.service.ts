@@ -9,6 +9,7 @@ import { TraceContext } from '../observability/trace-context.context';
 import { canTransition } from './booking-state-machine';
 import { BookingRepository } from './booking.repository';
 import { BookingPolicyResolver } from './booking-policy.resolver';
+import { isSlotBlockedBySchedule } from './schedule-policy';
 import { CreateHoldResult, HoldRow, HoldState, RequestCancellationResult, projectMvpBookingStatus } from './booking.types';
 
 export interface GuestBookingDetails {contactName:string; contactPhone:string; petName:string; petSpecies:'DOG'|'CAT'|'OTHER'; termsVersion:string;}
@@ -159,6 +160,7 @@ export class BookingHoldCreationService {
           clinicStatus: clinic.rows[0].clinic_status,
           locationStatus: clinic.rows[0].location_status,
         });
+        if (await isSlotBlockedBySchedule(client, slot.id)) throw DomainErrors.slotUnavailable();
 
         const service = await client.query<{ active: boolean; clinic_location_id: string; supported_species: string[] | null }>(`
           SELECT active, clinic_location_id::text, supported_species
@@ -352,7 +354,7 @@ export class BookingHoldCreationService {
         );
 
         return result;
-      });
+      }, { isolationLevel: 'READ COMMITTED' });
     } catch (error) {
       throw this.mapPgError(error);
     }

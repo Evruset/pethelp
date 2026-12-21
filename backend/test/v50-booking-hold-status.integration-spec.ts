@@ -1,3 +1,4 @@
+import { useFreshDisposableRegressionDatabase } from './helpers/disposable-regression-database';
 import { randomUUID } from 'node:crypto';
 import { resetBookingPersistence } from './helpers/booking-test-reset';
 import { BookingHoldCreationService } from '../src/booking-core/booking-hold-creation.service';
@@ -403,8 +404,8 @@ describe('V50 owner booking hold/status (real PostgreSQL)', () => {
         WHERE h.id=$1 GROUP BY h.id,s.capacity,s.booked_count,s.held_count
       `, [created.holdId]);
       expect(invariant.rows[0].active).toBe('0');
-      expect(invariant.rows[0].released).toBeGreaterThanOrEqual(0);
-      expect(Number(invariant.rows[0].expired_effects)).toBeLessThanOrEqual(1);
+      expect(invariant.rows[0].released).toBe(1);
+      expect(invariant.rows[0].expired_effects).toBe('1');
     }
 
     const fixture = await seedFixture(database, 2);
@@ -528,8 +529,10 @@ function command(fixture: Awaited<ReturnType<typeof seedFixture>>, ownerId: stri
 }
 
 async function seedFixture(database: DatabaseService, count: number) {
-  await database.query('TRUNCATE clinic_schema.clinics, pet_schema.pets, identity_schema.users CASCADE');
-  await resetBookingPersistence(database);
+  if (!await useFreshDisposableRegressionDatabase(database)) {
+    await database.query('TRUNCATE clinic_schema.clinics, pet_schema.pets, identity_schema.users CASCADE');
+    await resetBookingPersistence(database);
+  }
   const owners = Array.from({ length: count }, () => randomUUID());
   const pets = Array.from({ length: count }, () => randomUUID());
   for (let index = 0; index < count; index += 1) {

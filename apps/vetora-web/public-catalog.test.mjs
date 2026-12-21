@@ -73,7 +73,8 @@ test('handles invalid branch identity, missing location and upstream errors', as
 });
 
 test('normal entry shows connected catalog and the archived reference requires explicit mode', async t => {
-  const site = await listen(t, createVetoraServer());
+  const catalogOrigin = await listen(t, upstream(() => [200, { clinics: [] }]));
+  const site = await listen(t, createVetoraServer({ catalogOrigin }));
   assert.equal((await fetch(site + '/')).status, 200);
   assert.equal((await fetch(site + '/experience-data.js')).status, 200);
   const archive = await listen(t, createVetoraServer({ reference: true }));

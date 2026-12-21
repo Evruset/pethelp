@@ -49,18 +49,68 @@
   color-scheme: light;
 }
 
-/* V50 Clinic Workspace Home: bounded task-oriented composition. */
-.vh-workspace { max-width: 1180px; margin: 0 auto; color: var(--vh-text, #18231f); }
-.vh-workspace-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 24px; margin-bottom: 20px; }
-.vh-workspace-header h2 { margin: 4px 0 6px; font-size: clamp(1.7rem, 3vw, 2.4rem); line-height: 1.15; }
-.vh-workspace-header p { margin: 0; color: #52625c; }
-.vh-workspace-eyebrow { font-size: .82rem; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
-.vh-workspace-button, .vh-workspace-action { min-height: 44px; display: inline-flex; align-items: center; justify-content: center; border-radius: 12px; border: 1px solid #176b55; padding: 10px 16px; background: #fff; color: #125744; font: inherit; font-weight: 700; text-decoration: none; cursor: pointer; }
-.vh-workspace-button:hover, .vh-workspace-action:hover { background: #eef8f4; }
-.vh-workspace-button:focus-visible, .vh-workspace-action:focus-visible, .vh-workspace-banner button:focus-visible { outline: 3px solid #1a73e8; outline-offset: 3px; }
-.vh-workspace-banner { margin: 0 0 20px; padding: 14px 16px; border: 2px solid #9b6816; border-radius: 14px; background: #fff8df; color: #533706; }
-.vh-workspace-banner button { min-height: 44px; margin-left: 12px; border: 0; background: transparent; color: inherit; font-weight: 800; text-decoration: underline; cursor: pointer; }
-.vh-workspace-empty, .vh-workspace-feedback { padding: 22px; border-radius: 16px; background: #f4f8f6; border: 1px solid #d5e2dc; }
+/* Clinic CRM surfaces use the portal's semantic tokens and keep the controls at 44px. */
+.vh-workspace, .vh-queue {
+  --crm-ink: #18264b;
+  --crm-copy: #506581;
+  --crm-line: #d9e4f1;
+  --crm-blue: #214985;
+  --crm-shadow: 0 3px 9px rgb(24 38 75 / 6%);
+  padding: clamp(14px, 3vw, 36px);
+  color: var(--vh-text);
+  overflow-wrap: anywhere;
+}
+.vh-workspace { max-width: 1280px; margin: 0 auto; }
+.vh-workspace-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--vh-space-lg);
+  padding: clamp(18px, 2vw, 28px);
+  border: 1px solid var(--crm-line);
+  border-radius: var(--vh-radius-lg);
+  background: linear-gradient(110deg, #daeafd, #d2eff6 70%, #bdeaf1);
+  color: var(--crm-ink);
+}
+.vh-workspace-header h1 { margin: 4px 0 6px; font-size: clamp(1.4rem, 2vw, 1.75rem); line-height: 1.2; font-weight: 800; letter-spacing: -.025em; }
+.vh-workspace-header p, .vh-queue > header p { margin-bottom: 0; font-size: .875rem; color: var(--crm-copy); }
+.vh-workspace-header .vh-workspace-eyebrow { font-size: .75rem; font-weight: 750; letter-spacing: .07em; text-transform: uppercase; color: #315775; }
+.vh-workspace-button, .vh-workspace-action, .vh-queue-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: var(--vh-min-target);
+  padding: 8px 14px;
+  border: 1px solid var(--crm-line, var(--vh-border));
+  border-radius: var(--vh-radius-md);
+  background: var(--vh-surface);
+  color: var(--crm-blue, var(--vh-text));
+  font-size: .875rem;
+  line-height: 1.35;
+  font-weight: 700;
+  text-decoration: none;
+  cursor: pointer;
+}
+.vh-queue-button--danger { color: var(--vh-critical); }
+.vh-workspace-button:hover, .vh-queue-button:hover { background: var(--vh-primary-soft); }
+.vh-workspace-action, .vh-queue-button--primary {
+  background: linear-gradient(110deg, #284c91, #0b537c);
+  color: #fff;
+  border-color: transparent;
+  box-shadow: var(--crm-shadow);
+}
+.vh-workspace-action:hover, .vh-queue-button--primary:hover { background: #153a70; color: #fff; }
+.vh-workspace-button:disabled, .vh-queue-button:disabled {
+  background: #f4f6f9;
+  color: #64748b;
+  border-color: var(--crm-line);
+  box-shadow: none;
+  cursor: not-allowed;
+}
+.vh-workspace-banner { margin-top: 18px; padding: 14px 16px; border: 2px solid var(--vh-warning); border-radius: 14px; background: var(--vh-warning-bg); color: var(--vh-warning); }
+.vh-workspace-banner button { min-height: var(--vh-min-target); margin-left: 12px; border: 0; background: transparent; color: inherit; font-weight: 800; text-decoration: underline; cursor: pointer; }
+.vh-workspace-empty, .vh-workspace-feedback { margin-top: 18px; padding: 18px; border-radius: 16px; background: var(--vh-surface); border: 1px solid var(--vh-border); }
 .vh-workspace-feedback { max-width: 720px; margin: 24px auto; }
 .vh-workspace-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; align-items: stretch; }
 .vh-workspace-card { min-width: 0; padding: 20px; border-radius: 18px; border: 1px solid #d5e2dc; background: #fff; box-shadow: 0 8px 24px rgb(22 61 49 / 7%); }
@@ -77,8 +127,20 @@
   .vh-workspace-header { flex-direction: column; }
   .vh-workspace-header .vh-workspace-button { width: 100%; }
   .vh-workspace-grid { grid-template-columns: minmax(0, 1fr); }
-  .vh-workspace-card { padding: 16px; }
+}
+@media (max-width: 700px) {
+  .vh-workspace-header .vh-workspace-button, .vh-workspace-action { width: 100%; }
   .vh-workspace-banner button { display: block; margin: 8px 0 0; }
+}
+@media (prefers-color-scheme: dark), (prefers-contrast: more) {
+  .vh-workspace, .vh-queue {
+    --crm-ink: var(--vh-text);
+    --crm-copy: var(--vh-muted);
+    --crm-line: var(--vh-border);
+    --crm-blue: var(--vh-primary);
+  }
+  .vh-workspace-header { background: var(--vh-primary-soft); }
+  .vh-workspace-header .vh-workspace-eyebrow, .vh-queue-panel > p { color: var(--vh-text); }
 }
 @media (prefers-reduced-motion: reduce) {
   .vh-workspace *, .vh-workspace-feedback * { scroll-behavior: auto !important; transition: none !important; animation: none !important; }
@@ -633,6 +695,22 @@ html {
     align-items: center;
     padding: 6px 10px;
   }
+}
+
+/* Pilot navigation keeps the role read-only and the existing mobile destinations. */
+.vh-v50-clinic-shell[data-pilot] { --vh-sidebar-width: 236px; background: var(--vh-bg); }
+.vh-v50-clinic-shell[data-pilot] .vh-clinic-sidebar { overflow-y: auto; background: var(--vh-surface); }
+.vh-v50-clinic-shell[data-pilot] .vh-v50-nav-icon { flex-basis: 24px; background: transparent; color: inherit; }
+.vh-v50-clinic-shell[data-pilot] :is(.vh-clinic-nav-item, .vh-clinic-bottom-nav-item)[aria-current="page"] { border-color: transparent; background: var(--vh-primary-soft); color: var(--vh-text); }
+@media (min-width: 1121px) {
+  .vh-v50-clinic-shell[data-pilot] .vh-clinic-sidebar { padding: 0; gap: 16px; }
+  .vh-v50-clinic-shell[data-pilot] .vh-clinic-brand { min-height: 68px; padding-inline: 16px; border-bottom: 1px solid var(--vh-border); }
+  .vh-v50-clinic-shell[data-pilot] .vh-v50-role-label strong { display: block; margin-top: 6px; padding: 10px 12px; border: 1px solid var(--vh-border); border-radius: var(--vh-radius-md); color: var(--vh-text); font-size: .875rem; }
+  .vh-v50-clinic-shell[data-pilot] .vh-clinic-nav { gap: 0; }
+  .vh-v50-clinic-shell[data-pilot] .vh-clinic-nav-item { border-radius: 0; font-size: .875rem; outline-offset: -3px; }
+  .vh-v50-clinic-shell[data-pilot] .vh-v50-authority-note { border-width: 1px 0 0; border-radius: 0; }
+  .vh-v50-clinic-shell[data-pilot] .vh-clinic-topbar { display: none; }
+  .vh-v50-clinic-shell[data-pilot] .vh-clinic-content { height: 100dvh; }
 }
 
 .vh-schedule-slot-row {

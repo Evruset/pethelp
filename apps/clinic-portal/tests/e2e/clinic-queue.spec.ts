@@ -398,6 +398,45 @@ test(`handles ${mode} safely and applies the idempotency policy on explicit retr
 });
 }
 
+test('keeps the visit, SLA and all queue actions inside the mobile viewport', async ({ page, context, baseURL }) => {
+  await addClinicSession(context, baseURL);
+  await page.setViewportSize({ width: 375, height: 812 });
+  await page.goto(`/clinics/${clinicId}/locations/${locationId}/queue`);
+  const table = page.getByRole('table', { name: /Заявки в очереди/ });
+  await expect(table.getByRole('columnheader')).toHaveCount(7);
+  const row = rowFor(page, 'Барс');
+  await expect(row.getByRole('cell')).toHaveCount(7);
+  await expect(row.getByRole('time')).toBeVisible();
+  await expect(row).toContainText('Ответьте в ближайшее время');
+  await expect((await queueAction(page, 'Барс')).getByRole('button', { name: 'Подтвердить' })).toBeEnabled();
+  await expect((await queueAction(page, 'Шарик')).getByRole('button', { name: 'Ожидает очередь' })).toBeDisabled();
+  await page.keyboard.press('Escape');
+  for (const width of [375, 320, 768]) {
+    await page.setViewportSize({ width, height: 812 });
+    expect(await table.evaluate((element) => {
+      const content = element.closest('.vh-clinic-content')!;
+      return content.scrollWidth <= content.clientWidth && Array.from(element.querySelectorAll('button')).every((button) => {
+        const rect = button.getBoundingClientRect();
+        return rect.left >= content.getBoundingClientRect().left && rect.right <= window.innerWidth && rect.height >= 44;
+      });
+    })).toBe(true);
+    if (evidenceDir && width === 375) await page.screenshot({ path: `${evidenceDir}/portal-queue-mobile.png` });
+  }
+});
+
+test('keeps queue warnings and the empty state readable in dark mode', async ({ page, context, baseURL }) => {
+  await addClinicSession(context, baseURL);
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await page.goto(`/clinics/${clinicId}/locations/${locationId}/queue`);
+  await expect(rowFor(page, 'Барс')).toContainText('Внимание: срок подтверждения истекает.');
+  const checkPanel = () => new AxeBuilder({ page }).include('.vh-queue-panel').analyze();
+  expect((await checkPanel()).violations).toEqual([]);
+  items = [];
+  await page.getByRole('button', { name: 'Обновить' }).click();
+  await expect(page.getByText('Нет заявок, ожидающих подтверждения')).toBeVisible();
+  expect((await checkPanel()).violations).toEqual([]);
+});
+
 test('keeps critical queue actions keyboard-accessible at tablet width', async ({ page, context, baseURL }) => {
   await page.setViewportSize({ width: 768, height: 900 });
   await addClinicSession(context, baseURL);

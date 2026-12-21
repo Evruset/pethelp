@@ -1,7 +1,10 @@
 import { publicDoctorPolicyVersion } from './doctor-publication-consent';
 import { BookingPolicyResolver } from '../booking-core/booking-policy.resolver';
 import { Injectable } from '@nestjs/common';
+import { slotBlockedBySchedule } from '../booking-core/schedule-policy';
 import { DatabaseService } from '../database/database.service';
+
+const SLOT_ALLOWED_BY_SCHEDULE = `NOT ${slotBlockedBySchedule('slot')}`;
 
 type ClinicLocationRow = {
   clinic_id: string;
@@ -341,6 +344,7 @@ export class PublicCatalogService {
       JOIN clinic_schema.clinic_services service ON service.clinic_location_id = location.id AND service.active = true
       LEFT JOIN clinic_schema.appointment_slots slot ON slot.clinic_location_id = location.id
         AND slot.service_id = service.id
+        AND ${SLOT_ALLOWED_BY_SCHEDULE}
       LEFT JOIN clinic_schema.clinic_staff staff ON staff.clinic_location_id = location.id
         AND staff.active = true AND staff.role = 'VETERINARIAN'
       CROSS JOIN server_time
@@ -398,6 +402,7 @@ export class PublicCatalogService {
              AND available_service.active = true
             WHERE available_slot.clinic_location_id = location.id
               AND available_slot.state = 'OPEN'
+              AND NOT ${slotBlockedBySchedule('available_slot')}
               AND available_slot.starts_at >= GREATEST(COALESCE($4::timestamptz, server_time.value), server_time.value)
               AND ($5::timestamptz IS NULL OR available_slot.starts_at < $5::timestamptz)
               AND available_slot.capacity - available_slot.booked_count - available_slot.held_count > 0
@@ -467,6 +472,7 @@ export class PublicCatalogService {
       JOIN clinic_schema.clinic_locations location ON location.clinic_id = clinic.id AND location.status = 'ACTIVE'
       JOIN clinic_schema.clinic_services service ON service.clinic_location_id = location.id AND service.active = true
       LEFT JOIN clinic_schema.appointment_slots slot ON slot.clinic_location_id = location.id
+        AND ${SLOT_ALLOWED_BY_SCHEDULE}
       LEFT JOIN clinic_schema.clinic_staff staff ON staff.clinic_location_id = location.id
         AND staff.active = true AND staff.role = 'VETERINARIAN'
       CROSS JOIN server_time
@@ -504,6 +510,7 @@ export class PublicCatalogService {
            AND slot_service.active = true
           WHERE slot.clinic_location_id = location.id
             AND slot.state = 'OPEN'
+            AND ${SLOT_ALLOWED_BY_SCHEDULE}
             AND slot.starts_at > server_time.value
             AND slot.capacity - slot.booked_count - slot.held_count > 0
             AND ($4::text IS NULL OR slot_service.code = $4::text)
@@ -533,6 +540,7 @@ export class PublicCatalogService {
              AND service.active = true
             WHERE slot.clinic_location_id = location.id
               AND slot.state = 'OPEN'
+              AND ${SLOT_ALLOWED_BY_SCHEDULE}
                 AND slot.starts_at > server_time.value
               AND slot.capacity - slot.booked_count - slot.held_count > 0
               AND ($4::text IS NULL OR service.code = $4::text)
@@ -679,6 +687,7 @@ export class PublicCatalogService {
         ON slot.clinic_location_id = location.id
        AND slot.service_id = service.id
        AND slot.state = 'OPEN'
+       AND ${SLOT_ALLOWED_BY_SCHEDULE}
        AND slot.starts_at >= server_time.value
        AND slot.starts_at < server_time.value + interval '14 days'
        AND slot.capacity - slot.booked_count - slot.held_count > 0
@@ -724,6 +733,7 @@ export class PublicCatalogService {
         AND clinic.status = 'ACTIVE'
         AND location.status = 'ACTIVE'
         AND slot.state = 'OPEN'
+        AND ${SLOT_ALLOWED_BY_SCHEDULE}
         AND slot.starts_at >= GREATEST($2::timestamptz, server_time.value)
         AND slot.starts_at < $3::timestamptz
         AND slot.capacity - slot.booked_count - slot.held_count > 0
@@ -802,6 +812,7 @@ export class PublicCatalogService {
       LEFT JOIN clinic_schema.clinic_staff staff ON staff.id = slot.staff_id
       WHERE slot.clinic_location_id = $1::uuid
         AND slot.state = 'OPEN'
+        AND ${SLOT_ALLOWED_BY_SCHEDULE}
         AND slot.starts_at >= GREATEST($2::timestamptz, $7::timestamptz)
         AND slot.starts_at < $3::timestamptz
         AND slot.capacity - slot.booked_count - slot.held_count > 0
@@ -905,10 +916,11 @@ export class PublicCatalogService {
         location.address,
         MIN(slot.starts_at) FILTER (
           WHERE slot.state = 'OPEN'
+            AND ${SLOT_ALLOWED_BY_SCHEDULE}
             AND slot.starts_at > server_time.value
             AND slot.capacity - slot.booked_count - slot.held_count > 0
         ) AS next_available_at,
-        MAX(slot.updated_at) FILTER (WHERE slot.state = 'OPEN') AS source_updated_at,
+        MAX(slot.updated_at) FILTER (WHERE slot.state = 'OPEN' AND ${SLOT_ALLOWED_BY_SCHEDULE}) AS source_updated_at,
         server_time.value AS server_now
       FROM clinic_schema.clinic_staff staff
       JOIN clinic_schema.clinic_locations location
@@ -977,6 +989,7 @@ export class PublicCatalogService {
        AND consent.location_id = location.id AND consent.policy_version = $2
       LEFT JOIN clinic_schema.appointment_slots slot
         ON slot.staff_id = staff.id AND slot.clinic_location_id = location.id
+       AND ${SLOT_ALLOWED_BY_SCHEDULE}
        AND EXISTS (
          SELECT 1 FROM clinic_schema.clinic_services service
          WHERE service.id = slot.service_id AND service.clinic_location_id = location.id AND service.active

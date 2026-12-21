@@ -147,16 +147,17 @@ export const config: AppConfig = Object.freeze({
   misVetManagerApiKey: optionalEnv('MIS_VET_MANAGER_API_KEY'),
 });
 
+// Match the portal's default-off rollout switches. Only the literal "true" enables a route.
 export function isClinicAppointmentsRegistryEnabled(): boolean {
-  return (process.env.VETHELP_CLINIC_APPOINTMENTS_REGISTRY ?? 'false').toLowerCase() === 'true';
+  return process.env.VETHELP_CLINIC_APPOINTMENTS_REGISTRY === 'true';
 }
 
 export function isClinicPatientsRegistryEnabled(): boolean {
-  return (process.env.VETHELP_CLINIC_PATIENTS_REGISTRY ?? 'false').trim().toLowerCase() === 'true';
+  return process.env.VETHELP_CLINIC_PATIENTS_REGISTRY === 'true';
 }
 
 export function isClinicPatientAdminMutationsEnabled(): boolean {
-  return (process.env.VETHELP_CLINIC_PATIENT_ADMIN_MUTATIONS ?? 'false').trim().toLowerCase() === 'true';
+  return isClinicPatientsRegistryEnabled() && process.env.VETHELP_CLINIC_PATIENT_ADMIN_MUTATIONS === 'true';
 }
 
 export function isClinicPatientAdminReferenceSearchEnabled(): boolean {

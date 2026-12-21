@@ -44,7 +44,10 @@ describe('Clinic appointments registry HTTP authority and cursor matrix', () => 
     database = app.get(DatabaseService);
     jwt = app.get(JwtService);
   });
-  beforeEach(async () => resetFixtures(database));
+  beforeEach(async () => {
+    process.env.VETHELP_CLINIC_APPOINTMENTS_REGISTRY = 'true';
+    await resetFixtures(database);
+  });
   afterAll(async () => app?.close());
 
   const tokenFor = (actor: Actor) => jwt.signAsync(actor, {
@@ -67,6 +70,15 @@ describe('Clinic appointments registry HTTP authority and cursor matrix', () => 
     const call = request(app.getHttpServer()).get(`/v1/clinic/${input.clinicId ?? IDS.clinic}/locations/${input.locationId ?? IDS.location}/appointments?${query}`);
     return actor ? call.set('Authorization', `Bearer ${await tokenFor(actor)}`) : call;
   };
+
+  it('rollout matrix hides the list before query validation when disabled or unset', async () => {
+    for (const flag of [undefined, 'false', 'TRUE', ' true ']) {
+      if (flag === undefined) delete process.env.VETHELP_CLINIC_APPOINTMENTS_REGISTRY;
+      else process.env.VETHELP_CLINIC_APPOINTMENTS_REGISTRY = flag;
+      expect((await registry(allowed(), { bucket: 'upcoming' })).status).toBe(404);
+      expect((await registry(allowed(), { bucket: 'invalid' })).status).toBe(404);
+    }
+  });
 
   it('returns safe upcoming and history projections for receptionist and admin', async () => {
     const upcoming = await registry(allowed(), { bucket: 'upcoming' });

@@ -375,7 +375,7 @@ export class BookingController {
     description: 'CLINIC_SCOPE_MISMATCH — сотрудник не имеет активного доступа к локации слота.',
     type: ApiErrorDto,
   })
-  @ApiConflictResponse({ description: 'SLOT_LOCKED_RETRY.', type: ApiErrorDto })
+  @ApiConflictResponse({ description: 'IDEMPOTENCY_PAYLOAD_CONFLICT, SLOT_LOCKED_RETRY.', type: ApiErrorDto })
   @ApiNotFoundResponse({ description: 'HOLD_NOT_FOUND.', type: ApiErrorDto })
   @ApiUnprocessableEntityResponse({ description: 'HOLD_EXPIRED или INVALID_STATE_TRANSITION.', type: ApiErrorDto })
   @ApiInternalServerErrorResponse({ description: 'Controlled technical failure.', type: ApiErrorDto })
@@ -414,7 +414,7 @@ export class BookingController {
   @ApiUnauthorizedResponse({ description: 'Bearer JWT is missing or invalid.', type: ApiErrorDto })
   @ApiForbiddenResponse({ description: 'CLINIC_SCOPE_MISMATCH.', type: ApiErrorDto })
   @ApiNotFoundResponse({ description: 'HOLD_NOT_FOUND.', type: ApiErrorDto })
-  @ApiConflictResponse({ description: 'SLOT_LOCKED_RETRY или QUEUE_FIFO_VIOLATION.', type: ApiErrorDto })
+  @ApiConflictResponse({ description: 'IDEMPOTENCY_PAYLOAD_CONFLICT, SLOT_LOCKED_RETRY или QUEUE_FIFO_VIOLATION.', type: ApiErrorDto })
   @ApiUnprocessableEntityResponse({ description: 'HOLD_EXPIRED или INVALID_STATE_TRANSITION.', type: ApiErrorDto })
   @ApiInternalServerErrorResponse({ description: 'Controlled technical failure.', type: ApiErrorDto })
   async declineManualHold(
@@ -452,7 +452,7 @@ export class BookingController {
   @ApiHeader({ name: 'X-Correlation-ID', required: false, schema: { type: 'string', format: 'uuid' } })
   @ApiOkResponse({ description: 'Запрос уточнений зафиксирован и отправлен в outbox.' })
   @ApiForbiddenResponse({ description: 'CLINIC_SCOPE_MISMATCH.', type: ApiErrorDto })
-  @ApiConflictResponse({ description: 'SLOT_LOCKED_RETRY, SLOT_VERSION_STALE или QUEUE_FIFO_VIOLATION.', type: ApiErrorDto })
+  @ApiConflictResponse({ description: 'IDEMPOTENCY_PAYLOAD_CONFLICT, SLOT_LOCKED_RETRY, SLOT_VERSION_STALE или QUEUE_FIFO_VIOLATION.', type: ApiErrorDto })
   @ApiUnprocessableEntityResponse({ description: 'HOLD_EXPIRED или INVALID_STATE_TRANSITION.', type: ApiErrorDto })
   async requestOwnerNotes(
     @Param('holdId') holdId: string,

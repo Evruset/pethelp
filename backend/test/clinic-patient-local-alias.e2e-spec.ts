@@ -1,4 +1,5 @@
 import 'reflect-metadata';
+import { useFreshDisposableRegressionDatabase } from './helpers/disposable-regression-database';
 import { resetBookingPersistence } from './helpers/booking-test-reset';
 import type { INestApplication } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
@@ -40,7 +41,6 @@ describe('Clinic patient local alias HTTP/PostgreSQL contract', () => {
 
   beforeAll(async () => {
     process.env.WORKERS_ENABLED = 'false';
-    process.env.VETHELP_CLINIC_PATIENTS_REGISTRY = 'true';
     process.env.VETHELP_CLINIC_PATIENT_ADMIN_MUTATIONS = 'true';
     process.env.VETHELP_CLINIC_PATIENTS_REGISTRY = 'true';
     process.env.VETHELP_CLINIC_PATIENT_VISIBILITY_POLICY_VERSION = 'alias-test-v1';
@@ -53,6 +53,7 @@ describe('Clinic patient local alias HTTP/PostgreSQL contract', () => {
   });
 
   beforeEach(async () => {
+    process.env.VETHELP_CLINIC_PATIENTS_REGISTRY = 'true';
     process.env.VETHELP_CLINIC_PATIENT_ADMIN_MUTATIONS = 'true';
     process.env.VETHELP_CLINIC_PATIENT_VISIBILITY_POLICY_VERSION = 'alias-test-v1';
     process.env.VETHELP_CLINIC_PATIENT_VISIBILITY_DAYS = '365';
@@ -85,6 +86,20 @@ describe('Clinic patient local alias HTTP/PostgreSQL contract', () => {
     call.set('Idempotency-Key', options.key ?? randomUUID());
     return call;
   };
+
+  it.each([
+    ['false', 'false'], ['false', 'true'], ['true', 'false'], ['TRUE', 'true'], ['true', ' true '],
+  ])('rollout matrix blocks writes without both flags (registry=%s, mutations=%s)', async (registry, mutations) => {
+    process.env.VETHELP_CLINIC_PATIENTS_REGISTRY = registry;
+    process.env.VETHELP_CLINIC_PATIENT_ADMIN_MUTATIONS = mutations;
+    const before = await effects(db);
+    expect((await patch()).status).toBe(404);
+    expect(await effects(db)).toEqual(before);
+    const detail = await request(app.getHttpServer())
+      .get(`/v1/clinic/${I.clinic}/locations/${I.location}/patients/${I.pet}`)
+      .set('Authorization', `Bearer ${await token(actor())}`);
+    expect(detail.status).toBe(registry === 'true' ? 200 : 404);
+  });
 
   it('E-01..E-03/E-12/E-27..E-28 sets, replaces and clears alias with authoritative versions', async () => {
     const set = await patch();
@@ -239,8 +254,10 @@ describe('Clinic patient local alias HTTP/PostgreSQL contract', () => {
 });
 
 async function seed(db: DatabaseService) {
-  await db.query('TRUNCATE clinic_schema.clinics, pet_schema.pets, identity_schema.users CASCADE');
-  await resetBookingPersistence(db);
+  if (!await useFreshDisposableRegressionDatabase(db)) {
+    await db.query('TRUNCATE clinic_schema.clinics, pet_schema.pets, identity_schema.users CASCADE');
+    await resetBookingPersistence(db);
+  }
   await db.query('INSERT INTO identity_schema.users(id) SELECT unnest($1::uuid[])', [[I.owner, I.employee, I.admin, I.vet, I.inactive]]);
   await db.query(`INSERT INTO clinic_schema.clinics(id,legal_name,public_name)
     VALUES($1,'Alias LLC','Alias'),($2,'Foreign LLC','Foreign')`, [I.clinic, I.foreignClinic]);

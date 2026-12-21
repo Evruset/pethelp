@@ -68,6 +68,7 @@ function ShellNavigation({ clinicId, locationId, patientsEnabled, appointmentsEn
         href={href}
         aria-current={selected ? 'page' : undefined}
         aria-label={item.ariaLabel}
+        title={pilot && !compact ? item.label : undefined}
         data-selected={selected ? 'true' : 'false'}
         onFocus={compact ? (event) => event.currentTarget.scrollIntoView({ block: 'nearest', inline: 'nearest' }) : undefined}
       >
@@ -97,6 +98,7 @@ function ShellFrame({ clinicId, locationId, patientsEnabled, appointmentsEnabled
       data-testid="clinic-portal-shell"
       data-shell-version="v50"
       data-shell-role={persona}
+      data-pilot={pilot || undefined}
     >
       <a className="vh-v50-skip-link vh-v51-skip-link" href="#clinic-v50-content">Перейти к содержимому</a>
 
@@ -108,7 +110,9 @@ function ShellFrame({ clinicId, locationId, patientsEnabled, appointmentsEnabled
             <small>Портал клиники</small>
           </span>
         </div>
-        <p className="vh-v50-role-label">Рабочее место · {roleLabel}</p>
+        <p className="vh-v50-role-label">
+          {pilot ? <>Рабочая область<strong>{roleLabel}</strong></> : <>Рабочее место · {roleLabel}</>}
+        </p>
         <nav className="vh-clinic-nav" aria-label={`Разделы локации для роли ${roleLabel}`}>
           <ShellNavigation clinicId={clinicId} locationId={locationId} patientsEnabled={patientsEnabled} appointmentsEnabled={appointmentsEnabled} workspaceHomeEnabled={workspaceHomeEnabled} pilot={pilot} />
         </nav>

@@ -3106,6 +3106,28 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "Retryable coherent document admission; no partial disclosure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "code"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "DOCUMENT_ADMISSION_RETRY"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
           }
         },
         "security": [
@@ -3163,6 +3185,230 @@
         "summary": "Authoritative effective session read for opaque Owner session or legacy staff JWT",
         "tags": [
           "Authentication"
+        ]
+      }
+    },
+    "/v1/clinic/{clinicId}/locations/{locationId}/documents/{documentId}/restriction": {
+      "get": {
+        "operationId": "DocumentRestriction_metadata",
+        "parameters": [
+          {
+            "name": "clinicId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "locationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "documentId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "documentId",
+                    "restricted",
+                    "generation",
+                    "version"
+                  ],
+                  "properties": {
+                    "documentId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "restricted": {
+                      "type": "boolean"
+                    },
+                    "generation": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "version": {
+                      "type": "integer",
+                      "minimum": 0
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "",
+        "tags": [
+          "Synthetic document restriction"
+        ]
+      },
+      "post": {
+        "operationId": "DocumentRestriction_apply",
+        "parameters": [
+          {
+            "name": "clinicId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "locationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "documentId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Correlation-ID",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "pattern": "^(0|[1-9][0-9]*)$"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "action",
+                  "expectedGeneration",
+                  "reasonCode"
+                ],
+                "properties": {
+                  "action": {
+                    "type": "string",
+                    "enum": [
+                      "RESTRICT"
+                    ]
+                  },
+                  "expectedGeneration": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 2147483646
+                  },
+                  "reasonCode": {
+                    "type": "string",
+                    "enum": [
+                      "SUSPECTED_DOCUMENT_DISCLOSURE"
+                    ]
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "documentId",
+                    "restricted",
+                    "generation",
+                    "version",
+                    "operationId",
+                    "outcome"
+                  ],
+                  "properties": {
+                    "documentId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "restricted": {
+                      "type": "boolean"
+                    },
+                    "generation": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "version": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "operationId": {
+                      "type": "string",
+                      "format": "uuid"
+                    },
+                    "outcome": {
+                      "type": "string",
+                      "enum": [
+                        "RESTRICTION_APPLIED"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "",
+        "tags": [
+          "Synthetic document restriction"
         ]
       }
     },
@@ -4624,6 +4870,28 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "Retryable coherent document admission; no partial disclosure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "code"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "DOCUMENT_ADMISSION_RETRY"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
           }
         },
         "security": [
@@ -4885,6 +5153,28 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "Retryable coherent document admission; no partial disclosure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "code"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "DOCUMENT_ADMISSION_RETRY"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
           }
         },
         "security": [
@@ -5108,6 +5398,28 @@
                 }
               }
             }
+          },
+          "503": {
+            "description": "Retryable coherent document admission; no partial disclosure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "code"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "DOCUMENT_ADMISSION_RETRY"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
           }
         },
         "security": [
@@ -5235,6 +5547,28 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ApiErrorDto"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Retryable coherent document admission; no partial disclosure",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "code"
+                  ],
+                  "properties": {
+                    "code": {
+                      "type": "string",
+                      "enum": [
+                        "DOCUMENT_ADMISSION_RETRY"
+                      ]
+                    }
+                  }
                 }
               }
             }
@@ -7274,7 +7608,7 @@
             }
           },
           "409": {
-            "description": "SLOT_LOCKED_RETRY.",
+            "description": "IDEMPOTENCY_PAYLOAD_CONFLICT, SLOT_LOCKED_RETRY.",
             "content": {
               "application/json": {
                 "schema": {
@@ -7409,7 +7743,7 @@
             }
           },
           "409": {
-            "description": "SLOT_LOCKED_RETRY или QUEUE_FIFO_VIOLATION.",
+            "description": "IDEMPOTENCY_PAYLOAD_CONFLICT, SLOT_LOCKED_RETRY или QUEUE_FIFO_VIOLATION.",
             "content": {
               "application/json": {
                 "schema": {
@@ -7507,7 +7841,7 @@
             }
           },
           "409": {
-            "description": "SLOT_LOCKED_RETRY, SLOT_VERSION_STALE или QUEUE_FIFO_VIOLATION.",
+            "description": "IDEMPOTENCY_PAYLOAD_CONFLICT, SLOT_LOCKED_RETRY, SLOT_VERSION_STALE или QUEUE_FIFO_VIOLATION.",
             "content": {
               "application/json": {
                 "schema": {
@@ -8782,6 +9116,9 @@
           },
           "403": {
             "description": "Capability, clinic, location and active membership are required."
+          },
+          "404": {
+            "description": "Appointment registry rollout is disabled."
           }
         },
         "security": [
@@ -9569,6 +9906,12 @@
           },
           "403": {
             "description": "Clinic/location scope mismatch."
+          },
+          "409": {
+            "description": "SLOT_LOCKED_RETRY."
+          },
+          "422": {
+            "description": "SLOT_UNAVAILABLE when the slot violates working hours, a blocking period or assignment capacity."
           }
         },
         "security": [
@@ -10046,7 +10389,7 @@
             "description": "Clinic/location scope mismatch."
           },
           "409": {
-            "description": "SCHEDULE_PERIOD_HAS_ACTIVE_BOOKINGS."
+            "description": "SCHEDULE_PERIOD_HAS_ACTIVE_BOOKINGS or SLOT_LOCKED_RETRY."
           }
         },
         "security": [
@@ -10183,6 +10526,12 @@
           },
           "403": {
             "description": "Clinic/location scope mismatch."
+          },
+          "409": {
+            "description": "SLOT_LOCKED_RETRY."
+          },
+          "422": {
+            "description": "SLOT_UNAVAILABLE when a slot violates the schedule. The import is atomic."
           }
         },
         "security": [
@@ -10241,6 +10590,12 @@
           },
           "403": {
             "description": "Clinic/location scope mismatch."
+          },
+          "409": {
+            "description": "IDEMPOTENCY_PAYLOAD_CONFLICT, SCHEDULE_PERIOD_HAS_ACTIVE_BOOKINGS or SLOT_LOCKED_RETRY."
+          },
+          "422": {
+            "description": "Invalid weekly schedule."
           }
         },
         "security": [
@@ -10249,6 +10604,86 @@
           }
         ],
         "summary": "Update weekly working hours for a clinic location",
+        "tags": [
+          "Clinic Schedule"
+        ]
+      }
+    },
+    "/v1/clinic/{clinicId}/locations/{locationId}/schedule/slots/{slotId}/reopen": {
+      "post": {
+        "operationId": "reopenSlot",
+        "parameters": [
+          {
+            "name": "clinicId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "locationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "slotId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "x-correlation-id",
+            "required": true,
+            "in": "header",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "example": "1"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Slot reopened and audited."
+          },
+          "403": {
+            "description": "An active administrator membership in this location is required."
+          },
+          "409": {
+            "description": "SLOT_LOCKED_RETRY, SLOT_VERSION_STALE or SLOT_HAS_ACTIVE_BOOKINGS."
+          },
+          "422": {
+            "description": "SLOT_UNAVAILABLE or INVALID_STATE_TRANSITION."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Reopen a closed appointment slot as an administrator",
         "tags": [
           "Clinic Schedule"
         ]
@@ -10407,6 +10842,188 @@
         "summary": "Update slot capacity when it has no active holds or bookings",
         "tags": [
           "Clinic Schedule"
+        ]
+      }
+    },
+    "/v1/clinic/{clinicId}/locations/{locationId}/staff-scheduling": {
+      "get": {
+        "operationId": "StaffScheduling_read",
+        "parameters": [
+          {
+            "name": "clinicId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "locationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Clinic and timezone, branch role, visible staff with weekly hours, candidate accounts and requests."
+          },
+          "403": {
+            "description": "An active administrator or veterinarian membership in the location is required."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Read the branch physician schedules as administrator or only your own as veterinarian",
+        "tags": [
+          "Clinic schedule"
+        ]
+      },
+      "post": {
+        "operationId": "execute",
+        "parameters": [
+          {
+            "name": "clinicId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "locationId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "action"
+                ],
+                "additionalProperties": false,
+                "properties": {
+                  "action": {
+                    "type": "string",
+                    "enum": [
+                      "LINK",
+                      "SET_HOURS",
+                      "REQUEST",
+                      "RESOLVE"
+                    ]
+                  },
+                  "staffId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "description": "Required for LINK and SET_HOURS."
+                  },
+                  "employeeId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "description": "Required for LINK."
+                  },
+                  "expectedVersion": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "description": "Current staff version for LINK, SET_HOURS or REQUEST."
+                  },
+                  "kind": {
+                    "type": "string",
+                    "enum": [
+                      "CONFIRM",
+                      "CHANGE"
+                    ],
+                    "description": "Required for REQUEST."
+                  },
+                  "days": {
+                    "type": "array",
+                    "minItems": 7,
+                    "maxItems": 7,
+                    "description": "Required for SET_HOURS and CHANGE, Sunday is 0. Times are local HH:mm.",
+                    "items": {
+                      "type": "object",
+                      "required": [
+                        "weekday",
+                        "active"
+                      ],
+                      "properties": {
+                        "weekday": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 6
+                        },
+                        "active": {
+                          "type": "boolean"
+                        },
+                        "opensAt": {
+                          "type": "string",
+                          "nullable": true
+                        },
+                        "closesAt": {
+                          "type": "string",
+                          "nullable": true
+                        }
+                      }
+                    }
+                  },
+                  "requestId": {
+                    "type": "string",
+                    "format": "uuid",
+                    "description": "Required for RESOLVE."
+                  },
+                  "decision": {
+                    "type": "string",
+                    "enum": [
+                      "APPROVE",
+                      "REJECT"
+                    ],
+                    "description": "Required for RESOLVE."
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": ""
+          },
+          "403": {
+            "description": "Action not allowed for this location, role or linked account."
+          },
+          "409": {
+            "description": "Stale version, active reservation, scheduling conflict or conflicting idempotency key."
+          }
+        },
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "summary": "Administrators link physicians, set hours and resolve requests. Veterinarians request confirmation or changes.",
+        "tags": [
+          "Clinic schedule"
         ]
       }
     },
@@ -10990,6 +11607,20 @@
     "/v1/public/clinic-catalog": {
       "get": {
         "operationId": "GuestClinicCatalog_list",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": ""
+          }
+        },
+        "tags": [
+          "Public booking discovery"
+        ]
+      }
+    },
+    "/v1/public/clinic-catalog/services": {
+      "get": {
+        "operationId": "searchServices",
         "parameters": [],
         "responses": {
           "200": {
@@ -13967,6 +14598,13 @@
       "OwnerAvailabilityDto": {
         "type": "object",
         "properties": {
+          "confirmationMode": {
+            "type": "string",
+            "enum": [
+              "MANUAL_REQUEST",
+              "AUTO_CONFIRM_PUBLISHED_SLOT"
+            ]
+          },
           "observedAt": {
             "type": "string",
             "format": "date-time"
@@ -13993,6 +14631,7 @@
           }
         },
         "required": [
+          "confirmationMode",
           "observedAt",
           "clinicName",
           "serviceName",

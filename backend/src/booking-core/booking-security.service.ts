@@ -46,6 +46,14 @@ interface ReleaseHoldRow {
   slot_starts_at?: Date;
 }
 
+interface ClinicReceiptEvidence {
+  previousConfirmFingerprint?: string;
+  holdId: string;
+  expectedVersion: number;
+  eventType: 'booking.confirmed.v1' | 'booking.hold.released.v1' | 'booking.notes.requested.v1';
+  payload: { employeeId: string; declineReason?: string; requestedNote?: string };
+}
+
 interface IdempotencyRow {
   status: 'PROCESSING' | 'COMPLETED';
   response_status: number | null;
@@ -66,27 +74,31 @@ export class BookingSecurityService {
 
   async confirmManualHold(input: { holdId: string; employee: JwtPayload; idempotencyKey: string; correlationId: string; expectedVersion: number }): Promise<ConfirmHoldResult> {
     try {
-      return await this.database.withTransaction(async (client) => {
+      const outcome = await this.database.withTransaction(async (client) => {
         await this.setInteractiveTransactionLimits(client);
         const locked = await this.lockHoldAndSlot(client, input.holdId);
         if (!locked) throw DomainErrors.holdNotFound();
 
         await this.clinicAccess.assertLocationAccess(client, input.employee, locked.clinic_location_id);
         const scope = `booking.confirm-manual-hold:${input.employee.sub}`;
-        const replay = await this.acquireIdempotency(client, scope, input.idempotencyKey);
+        const replay = await this.acquireClinicCommand(client, scope, input.idempotencyKey, {
+          holdId: locked.hold_id, expectedVersion: input.expectedVersion, eventType: 'booking.confirmed.v1',
+          payload: { employeeId: input.employee.sub },
+          // G-09 hashed the UUID spelling supplied by the caller before PostgreSQL normalized it.
+          previousConfirmFingerprint: mvpScope.pilot && input.holdId !== locked.hold_id
+            ? createHash('sha256').update(JSON.stringify({ holdId: input.holdId, expectedVersion: input.expectedVersion })).digest('hex')
+            : undefined,
+        });
         if (replay) return replay as unknown as ConfirmHoldResult;
 
         const hold = this.toHold(locked);
         const slot = this.toSlot(locked);
         if (hold.version !== input.expectedVersion) throw DomainErrors.slotVersionStale();
-        const now = await this.dbNow(client);
-        if (hold.confirmation_sla_expires_at && hold.confirmation_sla_expires_at <= now) {
-          await this.completeIdempotency(client, scope, input.idempotencyKey, DomainErrors.holdExpired().getResponse(), DomainErrors.holdExpired().getStatus());
-          throw DomainErrors.holdExpired();
-        }
-        if (hold.state === 'MANUAL_CONFIRM_PENDING' && hold.expires_at <= now) {
-          await this.expireLockedHold(client, hold, slot, input.correlationId, 'manual-confirm-detected-expiry');
-          await this.completeIdempotency(client, scope, input.idempotencyKey, DomainErrors.holdExpired().getResponse(), DomainErrors.holdExpired().getStatus());
+        const { now, expired } = await this.manualDeadline(client, hold.id);
+        if (mvpScope.pilot && hold.state === 'MANUAL_CONFIRM_PENDING') {
+          if (expired) return this.recordExpiryFailure(client, scope, input.idempotencyKey);
+        } else if ((hold.confirmation_sla_expires_at && hold.confirmation_sla_expires_at <= now) ||
+            (hold.state === 'MANUAL_CONFIRM_PENDING' && hold.expires_at <= now)) {
           throw DomainErrors.holdExpired();
         }
         if (hold.state === 'MANUAL_CONFIRM_PENDING') {
@@ -159,7 +171,7 @@ export class BookingSecurityService {
           `, [slot.clinic_location_id, hold.pet_id]);
           const producerScope = scope.rows[0];
           if (producerScope?.consent_id) {
-            await this.patientAssociation.applyQualifyingAppointmentEvidenceInTransaction(client, {
+            const projection = await this.patientAssociation.applyManualConfirmationInTransaction(client, {
               sourceEventId: appointmentEvent.rows[0].id,
               sourceAppointmentId: appointment.rows[0].id,
               sourceAggregateVersion: appointment.rows[0].version,
@@ -170,12 +182,17 @@ export class BookingSecurityService {
               consentId: producerScope.consent_id,
               correlationId: input.correlationId,
             });
+            if (projection.kind === 'REJECTED' && projection.code === 'VERSION_CONFLICT') {
+              throw DomainErrors.bookingUnavailable();
+            }
           }
         }
         await this.writeAudit(client, 'CLINIC_EMPLOYEE', input.employee.sub, 'booking.confirmed', hold.id, input.correlationId, { appointmentId: result.appointmentId, clinicLocationId: slot.clinic_location_id });
         await this.completeIdempotency(client, scope, input.idempotencyKey, result, HttpStatus.OK);
         return result;
       });
+      if (outcome instanceof DomainException) throw outcome;
+      return outcome;
     } catch (error) {
       throw this.mapPgError(error);
     }
@@ -190,7 +207,11 @@ export class BookingSecurityService {
 
         await this.clinicAccess.assertLocationAccess(client, input.employee, locked.clinic_location_id);
         const scope = `booking.decline-manual-hold:${input.employee.sub}`;
-        const replay = await this.acquireIdempotency(client, scope, input.idempotencyKey);
+        const reason = input.declineReason?.trim() || 'CLINIC_DECLINED';
+        const replay = await this.acquireClinicCommand(client, scope, input.idempotencyKey, {
+          holdId: locked.hold_id, expectedVersion: input.expectedVersion, eventType: 'booking.hold.released.v1',
+          payload: { employeeId: input.employee.sub, declineReason: reason },
+        });
         if (replay) return replay as unknown as ReleaseHoldResult;
 
         const hold = this.toHold(locked);
@@ -227,7 +248,6 @@ export class BookingSecurityService {
           WHERE id = $1::uuid
           RETURNING id, slot_id, owner_id, pet_id, state, expires_at, state_changed_at, version, created_at
         `, [hold.id]);
-        const reason = input.declineReason?.trim() || 'CLINIC_DECLINED';
         const result: ReleaseHoldResult = { holdId: hold.id, state: 'RELEASED', slotId: slot.id, correlationId: input.correlationId };
 
         await this.writeOutbox(client, 'booking.hold.released.v1', input.correlationId, hold.id, updated.rows[0].version, {
@@ -259,7 +279,11 @@ export class BookingSecurityService {
 
         await this.clinicAccess.assertLocationAccess(client, input.employee, locked.clinic_location_id);
         const scope = `booking.request-owner-notes:${input.employee.sub}`;
-        const replay = await this.acquireIdempotency(client, scope, input.idempotencyKey);
+        const noteRequest = input.noteRequest.trim();
+        const replay = await this.acquireClinicCommand(client, scope, input.idempotencyKey, {
+          holdId: locked.hold_id, expectedVersion: input.expectedVersion, eventType: 'booking.notes.requested.v1',
+          payload: { employeeId: input.employee.sub, requestedNote: noteRequest },
+        });
         if (replay) return replay as unknown as RequestNotesResult;
 
         const hold = this.toHold(locked);
@@ -285,7 +309,6 @@ export class BookingSecurityService {
         }
         if (hold.state !== 'MANUAL_CONFIRM_PENDING') throw DomainErrors.invalidTransition();
 
-        const noteRequest = input.noteRequest.trim();
         const updated = await client.query<{ version: number }>(`
           UPDATE booking_schema.booking_holds
           SET version = version + 1,
@@ -324,7 +347,7 @@ export class BookingSecurityService {
 
   async releaseHold(input: { holdId: string; actor: JwtPayload; idempotencyKey: string; correlationId: string; expectedVersion?: number; reasonCode?: string; normalizeOwnerNotFound?: boolean }): Promise<ReleaseHoldResult | RequestCancellationResult> {
     try {
-      return await this.database.withTransaction(async (client) => {
+      const outcome = await this.database.withTransaction(async (client) => {
         await this.setInteractiveTransactionLimits(client);
         const hold = await this.lockReleaseHold(client, input.holdId);
         if (!hold) throw DomainErrors.holdNotFound();
@@ -445,11 +468,10 @@ export class BookingSecurityService {
         `, [slotIds]);
         if (slots.rows.length !== slotIds.length) throw DomainErrors.slotNotFound();
 
-        const now = await this.dbNow(client);
-        if (hold.state === 'MANUAL_CONFIRM_PENDING' && hold.expires_at <= now) {
-          await this.releaseSlotCounter(client, hold.slot_id);
-          await this.markHoldExpired(client, hold, input.correlationId, 'release-detected-expiry');
-          await this.completeIdempotency(client, scope, input.idempotencyKey, DomainErrors.holdExpired().getResponse(), DomainErrors.holdExpired().getStatus());
+        const { now, expired } = await this.manualDeadline(client, hold.id);
+        if (mvpScope.pilot && hold.state === 'MANUAL_CONFIRM_PENDING') {
+          if (expired) return this.recordExpiryFailure(client, scope, input.idempotencyKey);
+        } else if (hold.state === 'MANUAL_CONFIRM_PENDING' && hold.expires_at <= now) {
           throw DomainErrors.holdExpired();
         }
         if (!canTransition(hold.state, 'RELEASED')) throw DomainErrors.invalidTransition();
@@ -476,6 +498,8 @@ export class BookingSecurityService {
         await this.completeIdempotency(client, scope, input.idempotencyKey, result, HttpStatus.OK);
         return result;
       });
+      if (outcome instanceof DomainException) throw outcome;
+      return outcome;
     } catch (error) {
       throw this.mapPgError(error);
     }
@@ -522,14 +546,14 @@ export class BookingSecurityService {
       WHERE s.clinic_location_id = $1::uuid
         AND h.state = 'MANUAL_CONFIRM_PENDING'
         AND h.confirmation_sla_expires_at > $2::timestamptz
-        AND h.expires_at > $2::timestamptz
+        AND ($5::boolean OR h.expires_at > $2::timestamptz)
         AND (
           h.state_changed_at < $3::timestamptz
           OR (h.state_changed_at = $3::timestamptz AND h.id < $4::uuid)
         )
       ORDER BY h.state_changed_at ASC, h.id ASC
       LIMIT 1
-    `, [clinicLocationId, now.toISOString(), hold.state_changed_at.toISOString(), hold.id]);
+    `, [clinicLocationId, now.toISOString(), hold.state_changed_at.toISOString(), hold.id, mvpScope.pilot]);
     return result.rows[0]?.id;
   }
 
@@ -599,6 +623,23 @@ export class BookingSecurityService {
     await this.markHoldExpired(client, { id: hold.id, slot_id: hold.slot_id, owner_id: hold.owner_id, state: hold.state, expires_at: hold.expires_at, alternative_slot_id: null, alternative_expires_at: null, version: hold.version }, correlationId, reason);
   }
 
+  // Sample after both locks. Compare in PostgreSQL to retain sub-millisecond precision.
+  private async manualDeadline(client: PoolClient, holdId: string) {
+    const result = await client.query<{ now: Date; expired: boolean }>(`
+      WITH instant AS (SELECT clock_timestamp() AS now)
+      SELECT now, COALESCE(confirmation_sla_expires_at, expires_at) <= now AS expired
+      FROM booking_schema.booking_holds CROSS JOIN instant WHERE id = $1::uuid
+    `, [holdId]);
+    return result.rows[0];
+  }
+
+  // Commit only the command receipt. The Pilot worker owns capacity and expiry events.
+  private async recordExpiryFailure(client: PoolClient, scope: string, key: string): Promise<DomainException> {
+    const error = DomainErrors.holdExpired();
+    await this.completeIdempotency(client, scope, key, error.getResponse(), error.getStatus());
+    return error;
+  }
+
   private async dbNow(client: PoolClient): Promise<Date> {
     const result = await client.query<{ now: Date }>('SELECT clock_timestamp() AS now');
     return result.rows[0].now;
@@ -609,20 +650,50 @@ export class BookingSecurityService {
     await client.query("SET LOCAL statement_timeout = '250ms'");
   }
 
-  private async acquireIdempotency(client: PoolClient, scope: string, key: string, requestFingerprint?: string): Promise<Record<string, unknown> | undefined> {
+  private async acquireClinicCommand(client: PoolClient, scope: string, key: string, evidence: ClinicReceiptEvidence) {
+    // Operation and employee are already part of scope. Preserve the G-09 confirm format.
+    const { holdId, expectedVersion, payload: { declineReason, requestedNote } } = evidence;
+    const fingerprint = createHash('sha256')
+      .update(JSON.stringify({ holdId, expectedVersion, declineReason, requestedNote })).digest('hex');
+    return this.acquireIdempotency(client, scope, key, fingerprint, evidence);
+  }
+
+  private async verifyHistoricalCommand(client: PoolClient, row: IdempotencyRow, evidence: ClinicReceiptEvidence) {
+    const body = row.response_body;
+    if (row.response_status !== 200 || body?.holdId !== evidence.holdId) throw DomainErrors.idempotencyPayloadConflict();
+    // A successful command advanced the hold exactly once. The outbox also retained
+    // the decline reason, which was intentionally omitted from the public response.
+    const match = await client.query(`
+      SELECT 1 FROM booking_schema.outbox_events
+      WHERE aggregate_type = 'booking_hold' AND aggregate_id = $1::uuid
+        AND aggregate_version = $2::bigint AND event_type = $3
+        AND payload_json @> $4::jsonb AND payload_json @> $5::jsonb
+      LIMIT 1
+    `, [evidence.holdId, evidence.expectedVersion + 1, evidence.eventType,
+      JSON.stringify(body), JSON.stringify(evidence.payload)]);
+    if (!match.rowCount) throw DomainErrors.idempotencyPayloadConflict();
+  }
+
+  private async acquireIdempotency(client: PoolClient, scope: string, key: string, requestFingerprint: string, evidence?: ClinicReceiptEvidence): Promise<Record<string, unknown> | undefined> {
     const inserted = await client.query(`
       INSERT INTO booking_schema.idempotency_records (scope, idempotency_key, status, request_fingerprint)
       VALUES ($1, $2::uuid, 'PROCESSING', $3) ON CONFLICT (scope, idempotency_key) DO NOTHING
       RETURNING id
-    `, [scope, key, requestFingerprint ?? null]);
+    `, [scope, key, requestFingerprint]);
     if (inserted.rows[0]) return undefined;
     const existing = await client.query<IdempotencyRow>(`
       SELECT status, response_status, response_body, request_fingerprint FROM booking_schema.idempotency_records
       WHERE scope = $1 AND idempotency_key = $2::uuid FOR UPDATE
     `, [scope, key]);
     if (!existing.rows[0]) throw DomainErrors.bookingUnavailable();
-    if (requestFingerprint && existing.rows[0].request_fingerprint && existing.rows[0].request_fingerprint !== requestFingerprint) throw DomainErrors.idempotencyPayloadConflict();
+    const stored = existing.rows[0].request_fingerprint;
+    if (stored != null && stored !== requestFingerprint && stored !== evidence?.previousConfirmFingerprint) {
+      throw DomainErrors.idempotencyPayloadConflict();
+    }
     if (existing.rows[0].status !== 'COMPLETED' || !existing.rows[0].response_body) throw DomainErrors.idempotencyInProgress();
+    if (evidence && existing.rows[0].request_fingerprint == null) {
+      await this.verifyHistoricalCommand(client, existing.rows[0], evidence);
+    }
     if ((existing.rows[0].response_status ?? 200) >= 400) {
       const body = existing.rows[0].response_body as { code?: string; message?: string };
       throw new DomainException(existing.rows[0].response_status ?? 409, body.code ?? 'IDEMPOTENT_REQUEST_FAILED', body.message ?? 'Previous request failed');

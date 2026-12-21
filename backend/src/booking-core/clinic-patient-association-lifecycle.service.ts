@@ -61,6 +61,22 @@ export class ClinicPatientAssociationLifecycleService {
     client: PoolClient,
     input: AppointmentEvidence,
   ): Promise<AssociationLifecycleOutcome> {
+    return this.applyAppointment(client, input, input.expectedAssociationVersion);
+  }
+
+  applyManualConfirmationInTransaction(
+    client: PoolClient,
+    input: Omit<AppointmentEvidence, 'expectedAssociationVersion'>,
+  ): Promise<AssociationLifecycleOutcome> {
+    // The booking transaction owns the new appointment and has no prior association snapshot.
+    return this.applyAppointment(client, input, 'LOCKED_CURRENT');
+  }
+
+  private async applyAppointment(
+    client: PoolClient,
+    input: AppointmentEvidence,
+    expected: number | undefined | 'LOCKED_CURRENT',
+  ): Promise<AssociationLifecycleOutcome> {
     await this.lockScope(client, input);
     const replay = await this.replay(client, input.sourceEventId, input);
     if (replay) return replay;
@@ -76,15 +92,28 @@ export class ClinicPatientAssociationLifecycleService {
     }
     const association = await this.association(client, input);
 
+    const expectedVersion = expected === 'LOCKED_CURRENT' ? (association?.version ?? 0) : expected;
     if (!association) {
-      if (input.expectedAssociationVersion !== undefined && input.expectedAssociationVersion !== 0) return rejected('VERSION_CONFLICT');
+      if (expectedVersion !== undefined && expectedVersion !== 0) return rejected('VERSION_CONFLICT');
       return this.activate(client, input, appointment, consent, policy);
     }
-    if (input.expectedAssociationVersion === undefined || association.version !== input.expectedAssociationVersion) {
+    if (association.version !== expectedVersion) {
       return rejected('VERSION_CONFLICT');
     }
     if (association.status === 'ACTIVE') {
-      if (association.current_consent_id !== consent.id) return rejected('CONSENT_INVALID');
+      if (association.current_consent_id !== consent.id) {
+        if (expected !== 'LOCKED_CURRENT') return rejected('CONSENT_INVALID');
+        // Both grant identities are immutable. Never fall back to an older, still unexpired grant.
+        const renewal = await client.query(`
+          SELECT 1 FROM clinic_schema.clinic_patient_consents prior
+          JOIN clinic_schema.clinic_patient_consents candidate
+            ON candidate.subject_owner_id=prior.subject_owner_id AND candidate.granted_at>prior.granted_at
+          JOIN pet_schema.pets pet ON pet.id=candidate.pet_id AND pet.owner_id=candidate.subject_owner_id
+          JOIN booking_schema.appointments appointment ON appointment.id=$3 AND appointment.created_at>=candidate.granted_at
+          WHERE prior.id=$1 AND prior.revoked_at IS NULL AND candidate.id=$2
+        `, [association.current_consent_id, consent.id, appointment.id]);
+        if (!renewal.rowCount) return rejected('CONSENT_INVALID');
+      }
       if (appointment.created_at <= association.last_qualified_at) return rejected('EVIDENCE_NOT_QUALIFYING');
       return this.refresh(client, input, appointment, association, consent, policy);
     }
@@ -136,7 +165,22 @@ export class ClinicPatientAssociationLifecycleService {
         const replay = await this.replay(client, input.sourceEventId, input);
         if (replay) return replay;
         const association = await this.association(client, input);
-        if (!association || association.current_consent_id !== input.consentId) return rejected('SCOPE_MISMATCH');
+        if (!association) return rejected('SCOPE_MISMATCH');
+        if (association.current_consent_id !== input.consentId) {
+          // A refresh may have rotated the grant while withdrawal waited for the scope lock.
+          // Revoke only the named grant and end visibility only within the same active period.
+          const prior = await client.query(`
+            SELECT 1 FROM clinic_schema.clinic_patient_association_revisions original
+            WHERE original.association_id=$1 AND original.association_version=$2
+              AND original.current_consent_id=$3 AND original.status='ACTIVE'
+              AND NOT EXISTS (
+                SELECT 1 FROM clinic_schema.clinic_patient_association_revisions later
+                WHERE later.association_id=original.association_id
+                  AND later.association_version>original.association_version AND later.status<>'ACTIVE'
+              )
+          `, [association.id, input.expectedAssociationVersion, input.consentId]);
+          if (!prior.rowCount) return rejected('SCOPE_MISMATCH');
+        }
         if (association.version < input.expectedAssociationVersion) return rejected('VERSION_CONFLICT');
         if (association.status === 'REVOKED') return rejected('TRANSITION_NOT_ALLOWED');
         const consent = await client.query(`
@@ -178,12 +222,12 @@ export class ClinicPatientAssociationLifecycleService {
   private async refresh(client: PoolClient, input: AppointmentEvidence, appointment: AppointmentRow, association: AssociationRow, consent: ConsentRow, policy: Policy) {
     const result = await client.query<AssociationRow>(`
       UPDATE clinic_schema.clinic_patient_associations
-      SET source_appointment_id=$3::uuid,last_qualified_at=$4::timestamptz,
+      SET source_appointment_id=$3::uuid,last_qualified_at=$4::timestamptz,current_consent_id=$8::uuid,
           visibility_policy_version=$5,
           visibility_expires_at=LEAST($4::timestamptz+make_interval(days=>$6),COALESCE($7::timestamptz,'infinity'::timestamptz)),
           version=version+1,updated_at=clock_timestamp()
       WHERE id=$1::uuid AND version=$2 RETURNING *
-    `, [association.id, association.version, appointment.id, appointment.created_at, policy.version, policy.days, consent.expires_at]);
+    `, [association.id, association.version, appointment.id, appointment.created_at, policy.version, policy.days, consent.expires_at, consent.id]);
     return result.rows[0] ? this.recordEffect(client, input, result.rows[0], 'REFRESHED') : rejected('VERSION_CONFLICT');
   }
 

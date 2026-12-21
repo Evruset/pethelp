@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { canAccessClinicLocation, getClinicSession } from '@/lib/auth/clinic-session';
+import { EffectiveSessionError, getEffectiveSession, hasCapability, hasClinicScope } from '@/lib/auth/effective-session';
 import { isClinicAppointmentsRegistryEnabled } from '@/app/design-system/feature-flags';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -36,6 +37,10 @@ export async function GET(request: Request, context: RouteContext): Promise<Next
   upstream.searchParams.set('limit', limit);
   if (cursor) upstream.searchParams.set('cursor', cursor);
   try {
+    const effective = await getEffectiveSession(session);
+    if (!hasCapability(effective, 'appointment.registry.read') || !hasClinicScope(effective, clinicId, locationId)) {
+      return NextResponse.json({ code: 'LOCATION_SCOPE_DENIED' }, { status: 403 });
+    }
     const response = await fetch(upstream, {
       headers: { Authorization: `Bearer ${session.token}`, Accept: 'application/json' },
       cache: 'no-store',
@@ -45,7 +50,14 @@ export async function GET(request: Request, context: RouteContext): Promise<Next
       status: response.status,
       headers: { 'Cache-Control': 'no-store' },
     });
-  } catch {
+  } catch (error) {
+    if (error instanceof EffectiveSessionError && (error.message === 'SESSION_401' || error.message === 'SESSION_403')) {
+      const unauthenticated = error.message === 'SESSION_401';
+      return NextResponse.json(
+        { code: unauthenticated ? 'AUTH_REQUIRED' : 'LOCATION_SCOPE_DENIED' },
+        { status: unauthenticated ? 401 : 403, headers: { 'Cache-Control': 'no-store' } },
+      );
+    }
     return NextResponse.json(
       { code: 'BACKEND_UNAVAILABLE' },
       { status: 503, headers: { 'Cache-Control': 'no-store' } },

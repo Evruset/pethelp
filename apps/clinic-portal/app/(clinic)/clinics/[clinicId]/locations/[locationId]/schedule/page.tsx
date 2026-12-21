@@ -62,7 +62,7 @@ export default async function ClinicSchedulePage({ params }: PageProps) {
   try {
     const schedule = await getClinicSchedule(session, clinicId, locationId, initialRequestRange.from, initialRequestRange.to);
     // Scheduling access does not confer clinical authority. Complete visits only in the veterinarian workspace.
-    return <ClinicScheduleClient key={JSON.stringify([clinicId, locationId])} clinicId={clinicId} locationId={locationId} initialSchedule={schedule} initialRequestRange={initialRequestRange} canCompleteAppointments={false} />;
+    return <ClinicScheduleClient key={JSON.stringify([clinicId, locationId])} clinicId={clinicId} locationId={locationId} initialSchedule={schedule} initialRequestRange={initialRequestRange} canCompleteAppointments={false} canAdministerSchedule={session.roles.includes('CLINIC_ADMIN')} />;
   } catch (error) {
     if (error instanceof ClinicScheduleBackendError && error.status === 403) {
       return <AccessDenied />;

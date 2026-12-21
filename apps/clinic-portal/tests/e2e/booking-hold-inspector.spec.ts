@@ -24,7 +24,8 @@ test('renders the approved booking hold inspector for an allowed scoped user', a
   await session(context, baseURL); await page.goto(queueUrl()); const trigger = await openInspector(page);
   await expect(page.getByRole('heading', { name: 'Состояние удержания слота' })).toBeVisible();
   await expect(page.getByText(states.MANUAL_CONFIRM_PENDING)).toBeVisible();
-  await expect(page.locator('time[datetime="2026-07-20T10:00:00.000Z"]')).toBeVisible();
+  const inspector = page.getByRole('dialog', { name: 'Состояние удержания слота' });
+  await expect(inspector.locator('time[datetime="2026-07-20T10:00:00.000Z"]')).toBeVisible();
   await expect(page.getByText('owner@example.test')).toHaveCount(0); await expect(page.getByRole('button', { name: 'Подтвердить' }).nth(1)).toHaveCount(0);
   expect(holdReads).toBe(1); expect((await new AxeBuilder({ page }).include('dialog[open]').analyze()).violations).toEqual([]);
   await expect(page.getByRole('heading', { name: 'Состояние удержания слота' })).toBeFocused();

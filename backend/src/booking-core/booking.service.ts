@@ -8,6 +8,7 @@ import { canTransition } from './booking-state-machine';
 import { BookingRepository } from './booking.repository';
 import { ConfirmHoldResult, CreateHoldResult, HoldRow, ReleaseHoldResult, SlotRow } from './booking.types';
 import { TraceContext } from '../observability/trace-context.context';
+import { isSlotBlockedBySchedule, slotBlockedBySchedule } from './schedule-policy';
 
 interface IdempotencyRow {
   id: string;
@@ -39,6 +40,7 @@ export class BookingService {
         if (slot.state !== 'OPEN' || slot.starts_at <= now || slot.capacity - slot.booked_count - slot.held_count <= 0) {
           throw DomainErrors.slotAlreadyTaken();
         }
+        if (await isSlotBlockedBySchedule(client, slot.id)) throw DomainErrors.slotAlreadyTaken();
 
         const hold = await client.query<HoldRow>(`
           INSERT INTO booking_schema.booking_holds (slot_id, owner_id, pet_id, state, expires_at)
@@ -74,7 +76,7 @@ export class BookingService {
         await this.writeAudit(client, 'OWNER', input.ownerId, 'booking.hold.created', 'booking_hold', hold.rows[0].id, input.correlationId, { slotId: input.slotId });
         await this.completeIdempotency(client, 'booking.create-local-hold', input.idempotencyKey, result, HttpStatus.CREATED);
         return result;
-      });
+      }, { isolationLevel: 'READ COMMITTED' });
     } catch (error) {
       throw this.mapPgError(error);
     }
@@ -222,6 +224,7 @@ export class BookingService {
        AND service.active = true
       WHERE s.clinic_location_id = $1
         AND s.state = 'OPEN'
+        AND NOT ${slotBlockedBySchedule('s')}
         AND s.status = 'AVAILABLE'
         AND s.starts_at > clock_timestamp()
         AND s.capacity - s.booked_count - s.held_count > 0
@@ -266,7 +269,22 @@ export class BookingService {
           FOR UPDATE SKIP LOCKED
           LIMIT 1
         `, values: [false] });
-        const hold = candidate.rows[0];
+        let hold = candidate.rows[0];
+        if (!hold && mvpScope.pilot) {
+          // Keep the indexed SLA claim above. Older holds may only have the public TTL.
+          const fallback = await client.query<HoldRow>(`
+            SELECT id, slot_id, owner_id, pet_id, state, expires_at,
+                   confirmation_sla_expires_at, state_changed_at, version, created_at
+            FROM booking_schema.booking_holds
+            WHERE state = 'MANUAL_CONFIRM_PENDING'
+              AND confirmation_sla_expires_at IS NULL
+              AND expires_at <= clock_timestamp()
+            ORDER BY expires_at, id
+            FOR UPDATE SKIP LOCKED
+            LIMIT 1
+          `);
+          hold = fallback.rows[0];
+        }
         if (!hold) return false;
 
         // Canonical worker lock order: claim the hold first, then its slot.
@@ -300,7 +318,7 @@ export class BookingService {
             AS oldest_overdue_age_seconds
         FROM (
           SELECT CASE
-            WHEN $1::boolean AND state = 'MANUAL_CONFIRM_PENDING' THEN confirmation_sla_expires_at
+            WHEN $1::boolean AND state = 'MANUAL_CONFIRM_PENDING' THEN COALESCE(confirmation_sla_expires_at, expires_at)
             ELSE expires_at
           END AS deadline
           FROM booking_schema.booking_holds

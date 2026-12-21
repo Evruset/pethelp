@@ -10,7 +10,7 @@ import {DatabaseService} from '../../src/database/database.service';
 export async function useFreshDisposableRegressionDatabase(database:DatabaseService):Promise<boolean>{
  if(process.env.POLISH_ISOLATED_LEGACY!=='true')return false;
  const template=new URL(config.databaseUrl);
- if(process.env.NODE_ENV!=='test'||template.hostname!=='127.0.0.1'||template.port!=='55518'||template.pathname!=='/owner_visual_polish_01_regression')throw Error('DISPOSABLE_REGRESSION_TEMPLATE_REQUIRED');
+ if(process.env.NODE_ENV!=='test'||template.hostname!=='127.0.0.1'||!template.port||template.pathname!=='/owner_visual_polish_01_regression')throw Error('DISPOSABLE_REGRESSION_TEMPLATE_REQUIRED');
  const name='owner_visual_polish_01_case_'+randomUUID().replaceAll('-','');
  await database.pool.end();
  const maintenance=new URL(template);maintenance.pathname='/postgres';const admin=new Pool({connectionString:maintenance.toString(),max:1});

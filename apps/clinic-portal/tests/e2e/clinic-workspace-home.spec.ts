@@ -6,11 +6,11 @@ import { SignJWT } from 'jose';
 const clinicId = '11111111-1111-4111-8111-111111111111';
 const locationId = '22222222-2222-4222-8222-222222222222';
 const otherLocationId = '33333333-3333-4333-8333-333333333333';
-const mockPort = 3212;
+const mockPort = Number(process.env.CLINIC_PORTAL_MOCK_PORT ?? 3212);
 const jwtSecret = 'clinic-e2e-secret-at-least-32-bytes';
 const enabled = process.env.CLINIC_V50_WORKSPACE_HOME === 'true';
 const evidenceDir = process.env.V50_WORKSPACE_EVIDENCE_DIR;
-type Mode = 'ready' | 'empty' | 'overdue' | 'queue-degraded' | 'appointments-degraded' | 'all-degraded' | 'vet' | 'multi' | '503' | '401' | '403' | 'malformed' | 'oversized' | 'redirect' | 'timeout' | 'branch-time';
+type Mode = 'admin' | 'ready' | 'empty' | 'overdue' | 'queue-degraded' | 'appointments-degraded' | 'all-degraded' | 'vet' | 'multi' | '503' | '401' | '403' | 'malformed' | 'oversized' | 'redirect' | 'timeout' | 'branch-time';
 let mode: Mode = 'ready';
 let server: Server;
 let workspaceRequests = 0;
@@ -58,7 +58,7 @@ test.describe('enabled workspace home', () => {
       await expect(page.locator('.vh-workspace-header')).toContainText('1 августа · заявки и приёмы филиала · МСК');await expect(page.locator('.vh-workspace-updated')).toHaveText('Обновлено: 01:30:00');await expect(page.getByText('Срок ответа близок или прошёл',{exact:true})).toBeVisible();
       await expect(page.getByText('Следующий приём:',{exact:false})).toContainText('1 августа в 03:30 · МСК');
       await expect(page.getByText('Прошедшие приёмы требуют проверки',{exact:true})).toBeVisible();
-      await expect(page.locator('.vh-workspace-grid .vh-workspace-card')).toHaveCount(2);
+      await expect(page.locator('.vh-workspace-grid .vh-workspace-card--task')).toHaveCount(2);
       await expect(page.locator('.vh-workspace-secondary .vh-workspace-card')).toHaveCount(0);
     });
     test('legacy summary explicitly falls back to UTC',async({page})=>{
@@ -75,7 +75,7 @@ test.describe('enabled workspace home', () => {
     await expect(page.getByRole('link', { name: 'Открыть очередь', exact: true })).toHaveAttribute('href', `${route()}/queue`);
     await expect(page.getByRole('link', { name: 'Открыть приёмы', exact: true })).toHaveAttribute('href', `${route()}/appointments`);
     const shortcuts=page.getByRole('navigation',{name:'Быстрые действия'});await expect(shortcuts.getByRole('link',{name:'Услуги и цены',exact:true})).toHaveAttribute('href',`${route()}/schedule#schedule-services`);await expect(shortcuts.getByRole('link',{name:'Специалисты',exact:true})).toHaveAttribute('href',`${route()}/schedule#schedule-staff`);
-    await expect(page.getByText('Сводка раздела пока не настроена.')).toHaveCount(0);
+    await expect(page.getByText('Сводка раздела пока не настроена.')).toHaveCount(2);
     await expect(page.getByRole('link', { name: 'Открыть рабочее пространство' }).first()).toHaveAttribute('aria-current', 'page');
     expect(upstreamAuthorization).toMatch(/^Bearer /);
     expect(upstreamAuthorization).not.toContain('browser-token');
@@ -106,6 +106,35 @@ test.describe('enabled workspace home', () => {
     expect(await missing.json()).toEqual({ code: 'SESSION_REQUIRED' });
   });
 
+  for (const role of ['ready', 'admin', 'vet', 'multi'] as const) {
+    test(`unconfigured summaries and scoped navigation for ${role}`, async ({ page }) => {
+      mode = role;
+      await page.goto(route());
+      const info = page.locator('.vh-workspace-card--info');
+      const reception = role !== 'vet';
+      const vet = role === 'vet' || role === 'multi';
+      const headings = [
+        ...(reception ? ['Расписание'] : []),
+        ...(vet ? ['Работа врача'] : []),
+        ...(reception ? ['Качество'] : []),
+      ];
+      await expect(info.getByRole('heading')).toHaveText(headings);
+      await expect(info.getByText('Сводка раздела пока не настроена.')).toHaveCount(headings.length);
+      await expect(info.locator('a, button, dl')).toHaveCount(0);
+      await expect(page.locator('.vh-workspace-action')).toHaveCount(reception ? 2 : 0);
+      await expect(page.getByText(/Нет срочных задач/)).toHaveCount(0);
+      for (const [path, allowed] of [
+        ['schedule', reception],
+        ['vet/visits', vet],
+        ['quality', reception && process.env.MVP_SCOPE_PROFILE !== 'PILOT_V1'],
+      ] as const) {
+        const link = page.locator(`aside nav a[href="${route()}/${path}"]`);
+        if (allowed) await expect(link).toBeVisible();
+        else await expect(link).toHaveCount(0);
+      }
+    });
+  }
+
   test('presents veterinarian-only and multi-role union without synthetic facts', async ({ page }) => {
     mode = 'vet'; await page.goto(route());
     await expect(page.getByText('Персональная сводка врача пока не подключена.')).toBeVisible();
@@ -116,7 +145,7 @@ test.describe('enabled workspace home', () => {
     await captureAt(page, 'veterinarian', [{ width: 375, height: 812 }, { width: 1440, height: 900 }]);
     mode = 'multi'; await page.reload();
     await expect(page.getByRole('heading', { name: 'Требуют ответа',exact:true })).toBeVisible();
-    await expect(page.getByRole('heading', { name: 'Работа врача' })).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: 'Работа врача' })).toBeVisible();
     await page.setViewportSize({ width: 375, height: 812 });
     const finalMobileDestination = page.getByRole('navigation', { name: 'Быстрая навигация портала клиники' }).getByRole('link', { name: 'Открыть приёмы врача' });
     await finalMobileDestination.focus();
@@ -130,12 +159,13 @@ test.describe('enabled workspace home', () => {
 
   test('shows empty, textual SLA and bounded partial/all degradation states', async ({ page }) => {
     mode = 'empty'; await page.goto(route());
-    await expect(page.getByText('В этой сводке нет доступных задач.')).toBeVisible();
+    await expect(page.getByText('Нет срочных задач в очереди и приёмах.')).toBeVisible();
     await captureAt(page, 'empty', [{ width: 1440, height: 900 }]);
     mode = 'overdue'; await page.reload(); await expect(page.getByText('Срок ответа прошёл')).toBeVisible();
     for (const degraded of ['queue-degraded', 'appointments-degraded', 'all-degraded'] as Mode[]) {
       mode = degraded; await page.reload();
       await expect(page.getByText('Данные раздела временно недоступны.').first()).toBeVisible();
+      await expect(page.getByText(/Нет срочных задач/)).toHaveCount(0);
       const cards = page.locator('.vh-workspace-card--error');
       await expect(cards.getByRole('link')).toHaveCount(0);
       if (degraded === 'queue-degraded') await captureAt(page, 'partial-degradation', [{ width: 1440, height: 900 }]);
@@ -231,7 +261,7 @@ function route() { return `/clinics/${clinicId}/locations/${locationId}`; }
 function bff() { return `/api/clinic/${clinicId}/locations/${locationId}/workspace-home`; }
 function effectiveSession() {
   const caps = mode === 'vet' ? ['clinical.visit.workspace.read'] : mode === 'multi' ? ['booking.queue.read','appointment.registry.read','schedule.read','clinical.visit.workspace.read','quality.read'] : ['booking.queue.read','appointment.registry.read','schedule.read','quality.read'];
-  return { subjectId: 'employee-e2e', roles: mode === 'vet' ? ['CLINIC_VETERINARIAN'] : mode === 'multi' ? ['CLINIC_RECEPTIONIST','CLINIC_VETERINARIAN'] : ['CLINIC_RECEPTIONIST'], effectiveCapabilities: caps, clinicScopes: [{ clinicId, locationId }] };
+  return { subjectId: 'employee-e2e', roles: mode === 'admin' ? ['CLINIC_ADMIN'] : mode === 'vet' ? ['CLINIC_VETERINARIAN'] : mode === 'multi' ? ['CLINIC_RECEPTIONIST','CLINIC_VETERINARIAN'] : ['CLINIC_RECEPTIONIST'], effectiveCapabilities: caps, clinicScopes: [{ clinicId, locationId }] };
 }
 function snapshot() {
   const at = mode==='branch-time'?'2026-07-31T22:30:00.000Z':'2026-07-31T10:00:00.000Z';

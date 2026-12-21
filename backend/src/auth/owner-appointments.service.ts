@@ -96,6 +96,30 @@ const EXTERNAL_CANCELLATION_STATES = [
   'MIS_RECONCILIATION_PENDING',
 ];
 
+const CLINIC_DECLINED_PROJECTION = `
+  (hold.state = 'RELEASED' AND EXISTS (
+    SELECT 1 FROM audit_schema.audit_log audit
+    WHERE audit.aggregate_type = 'booking_hold'
+      AND audit.aggregate_id = hold.id
+      AND audit.action = 'booking.declined' AND audit.actor_type = 'CLINIC_EMPLOYEE'
+  )) AS clinic_declined`;
+
+const PUBLISHED_DIARY_RESULT_PROJECTION = `
+  (hold.state = 'COMPLETED' AND EXISTS (
+    SELECT 1
+    FROM clinical_schema.visits visit
+    JOIN clinical_schema.visit_results result
+      ON result.visit_id = visit.id
+     AND result.owner_id = visit.owner_id AND result.pet_id = visit.pet_id
+     AND result.clinic_id = visit.clinic_id AND result.location_id = visit.location_id
+    JOIN clinical_schema.diary_entries diary
+      ON diary.source_result_id = result.id AND diary.source_amendment_id IS NULL
+     AND diary.visit_id = visit.id AND diary.owner_id = visit.owner_id AND diary.pet_id = visit.pet_id
+    WHERE visit.booking_hold_id = hold.id AND visit.appointment_id = appointment.id
+      AND visit.owner_id = hold.owner_id AND visit.pet_id = hold.pet_id
+      AND result.status = 'PUBLISHED'
+  )) AS has_published_diary_result`;
+
 function cancellationPolicy(state: string, bucket: OwnerAppointmentSummary['bucket']) {
   const canCancel =
     bucket !== 'HISTORY' &&
@@ -116,9 +140,8 @@ function cancellationPolicy(state: string, bucket: OwnerAppointmentSummary['buck
 export function ownerAppointmentPresentation(
   state: string,
   bucket: 'REQUIRES_ACTION' | 'ACTIVE' | 'HISTORY',
-  facts: {clinicDeclined?:boolean} = {},
+  context: { clinicDeclined?: boolean; hasPublishedDiaryResult?: boolean } = {},
 ): OwnerAppointmentPresentation {
-  if(state==='RELEASED'&&facts.clinicDeclined)return {code:'NOT_CONFIRMED',label:'Отклонена',description:'Клиника отклонила заявку. Это время не подтверждено.',tone:'danger'};
   if (bucket === 'HISTORY' && state === 'CONFIRMED') {
     return {
       code: 'VISIT_TIME_PASSED',
@@ -126,6 +149,14 @@ export function ownerAppointmentPresentation(
       description:
         'Клиника пока не передала отметку о фактическом визите. Детали записи сохранены в истории.',
       tone: 'neutral',
+    };
+  }
+  if (state === 'RELEASED' && context.clinicDeclined) {
+    return {
+      code: 'NOT_CONFIRMED',
+      label: 'Отклонена',
+      description: 'Клиника отклонила заявку. Вы можете выбрать другое время.',
+      tone: 'warning',
     };
   }
 
@@ -178,7 +209,9 @@ export function ownerAppointmentPresentation(
       return {
         code: 'HISTORY_RECORDED',
         label: 'Приём завершён',
-        description: 'Клиника отметила завершение приёма. Опубликованные результаты доступны в дневнике.',
+        description: context.hasPublishedDiaryResult
+          ? 'Заключение врача доступно в дневнике питомца.'
+          : 'Клиника отметила приём завершённым.',
         tone: 'success',
       };
     case 'EXPIRED':
@@ -220,10 +253,11 @@ export class OwnerAppointmentsService {
 
   async list(owner: JwtPayload, limit = 100): Promise<OwnerAppointmentSummary[]> {
     const result = await this.database.query<{
-      clinic_declined?: boolean;
       hold_id: string;
       appointment_id: string | null;
       state: string;
+      clinic_declined: boolean;
+      has_published_diary_result: boolean;
       bucket: 'REQUIRES_ACTION' | 'ACTIVE' | 'HISTORY';
       starts_at: Date;
       ends_at: Date;
@@ -241,7 +275,8 @@ export class OwnerAppointmentsService {
         hold.id AS hold_id,
         appointment.id AS appointment_id,
         hold.state AS state,
-        (hold.state='RELEASED' AND EXISTS(SELECT 1 FROM audit_schema.audit_log declined WHERE declined.aggregate_type='booking_hold' AND declined.aggregate_id=hold.id AND declined.action='booking.declined' AND declined.actor_type='CLINIC_EMPLOYEE')) AS clinic_declined,
+        ${CLINIC_DECLINED_PROJECTION},
+        ${PUBLISHED_DIARY_RESULT_PROJECTION},
         CASE
           WHEN hold.state = 'ALTERNATIVE_PENDING' AND slot.ends_at > server_time.value THEN 'REQUIRES_ACTION'
           WHEN slot.ends_at <= server_time.value THEN 'HISTORY'
@@ -304,7 +339,10 @@ export class OwnerAppointmentsService {
       appointmentId: row.appointment_id,
       state: row.state,
       bucket: row.bucket,
-      presentation: ownerAppointmentPresentation(row.state, row.bucket, {clinicDeclined:row.clinic_declined}),
+      presentation: ownerAppointmentPresentation(row.state, row.bucket, {
+        clinicDeclined: row.clinic_declined,
+        hasPublishedDiaryResult: row.has_published_diary_result,
+      }),
       startsAt: row.starts_at.toISOString(),
       endsAt: row.ends_at.toISOString(),
       clinic: {
@@ -328,15 +366,16 @@ export class OwnerAppointmentsService {
       }
     }
     const result = await this.database.query<{
-      clinic_declined?: boolean;
-      hold_id: string; appointment_id: string | null; state: string;
+      hold_id: string; appointment_id: string | null; state: string; clinic_declined: boolean;
+      has_published_diary_result: boolean;
       bucket: OwnerAppointmentSummary['bucket']; bucket_rank: number; sort_at: Date;
       starts_at: Date; ends_at: Date; clinic_id: string; clinic_name: string; timezone: string;
       address: string; pet_id: string; pet_name: string; pet_species: string;
     }>(`
       WITH classified AS (
         SELECT hold.id AS hold_id, appointment.id AS appointment_id, hold.state,
-          (hold.state='RELEASED' AND EXISTS(SELECT 1 FROM audit_schema.audit_log declined WHERE declined.aggregate_type='booking_hold' AND declined.aggregate_id=hold.id AND declined.action='booking.declined' AND declined.actor_type='CLINIC_EMPLOYEE')) AS clinic_declined,
+          ${CLINIC_DECLINED_PROJECTION},
+          ${PUBLISHED_DIARY_RESULT_PROJECTION},
           CASE WHEN hold.state='ALTERNATIVE_PENDING' AND slot.ends_at>$6 THEN 'REQUIRES_ACTION'
                WHEN slot.ends_at<=$6 THEN 'HISTORY'
                WHEN hold.state IN ('MANUAL_CONFIRM_PENDING','MIS_RESERVATION_PENDING','MIS_RECONCILIATION_PENDING','MIS_HELD','ALTERNATIVE_PENDING','CONFIRMED','CANCELLATION_REQUESTED','RESCHEDULE_REQUESTED') THEN 'ACTIVE'
@@ -372,7 +411,11 @@ export class OwnerAppointmentsService {
     const rows: OwnerAppointmentSummary[] = selected.map((row) => ({
       timezone:row.timezone,
       holdId: row.hold_id, appointmentId: row.appointment_id, state: row.state,
-      bucket: row.bucket, presentation: ownerAppointmentPresentation(row.state, row.bucket, {clinicDeclined:row.clinic_declined}),
+      bucket: row.bucket,
+      presentation: ownerAppointmentPresentation(row.state, row.bucket, {
+        clinicDeclined: row.clinic_declined,
+        hasPublishedDiaryResult: row.has_published_diary_result,
+      }),
       startsAt: row.starts_at.toISOString(), endsAt: row.ends_at.toISOString(),
       clinic: { id: row.clinic_id, name: row.clinic_name, address: row.address },
       pet: { id: row.pet_id, name: row.pet_name, species: row.pet_species },
@@ -392,10 +435,11 @@ export class OwnerAppointmentsService {
     holdId: string,
   ): Promise<OwnerAppointmentDetail | undefined> {
     const result = await this.database.query<{
-      clinic_declined?: boolean;
       hold_id: string;
       appointment_id: string | null;
       state: string;
+      clinic_declined: boolean;
+      has_published_diary_result: boolean;
       bucket: 'REQUIRES_ACTION' | 'ACTIVE' | 'HISTORY';
       version: number;
       expires_at: Date;
@@ -430,7 +474,8 @@ export class OwnerAppointmentsService {
         hold.id AS hold_id,
         appointment.id AS appointment_id,
         hold.state AS state,
-        (hold.state='RELEASED' AND EXISTS(SELECT 1 FROM audit_schema.audit_log declined WHERE declined.aggregate_type='booking_hold' AND declined.aggregate_id=hold.id AND declined.action='booking.declined' AND declined.actor_type='CLINIC_EMPLOYEE')) AS clinic_declined,
+        ${CLINIC_DECLINED_PROJECTION},
+        ${PUBLISHED_DIARY_RESULT_PROJECTION},
         CASE
           WHEN hold.state = 'ALTERNATIVE_PENDING' AND slot.ends_at > server_time.value THEN 'REQUIRES_ACTION'
           WHEN slot.ends_at <= server_time.value THEN 'HISTORY'
@@ -493,7 +538,10 @@ export class OwnerAppointmentsService {
     const row = result.rows[0];
     if (!row) return undefined;
     const timeline = await this.timeline(row.hold_id);
-    const presentation = ownerAppointmentPresentation(row.state, row.bucket, {clinicDeclined:row.clinic_declined});
+    const presentation = ownerAppointmentPresentation(row.state, row.bucket, {
+      clinicDeclined: row.clinic_declined,
+      hasPublishedDiaryResult: row.has_published_diary_result,
+    });
     const basePolicy = cancellationPolicy(row.state, row.bucket);
     const policy = { ...basePolicy, canCancel: basePolicy.canCancel && (!row.clinical_workflow||row.clinical_workflow.visitState==='NOT_STARTED') && (!row.lifecycle_state || ['CONFIRMED','RESCHEDULE_PROPOSED'].includes(row.lifecycle_state)) };
     return {
@@ -577,10 +625,11 @@ export class OwnerAppointmentsService {
                WHEN 'booking.hold.created' THEN 'Заявка отправлена'
                WHEN 'mis.reservation.held' THEN 'Время удержано в клинике'
                WHEN 'booking.confirmed' THEN 'Запись подтверждена'
+               WHEN 'booking.declined' THEN 'Клиника отклонила заявку'
                WHEN 'BOOKING_ALTERNATIVE_PROPOSED' THEN 'Клиника предложила другое время'
-               WHEN 'booking.declined' THEN 'Заявка отклонена'
                WHEN 'booking.appointment.completed' THEN 'Приём завершён'
                WHEN 'booking.released' THEN 'Заявка отменена'
+               WHEN 'booking.hold.released' THEN CASE WHEN audit.actor_type = 'OWNER' THEN 'Заявка отменена' ELSE 'Статус записи обновлён' END
                WHEN 'booking.cancellation_requested' THEN 'Запрошена отмена'
                WHEN 'booking.expired' THEN 'Срок заявки истёк'
                ELSE 'Статус записи обновлён'
@@ -621,6 +670,7 @@ function publicTimelineCode(type: string): string {
     'booking.hold.created': 'REQUEST_CREATED',
     'mis.reservation.held': 'TIME_HELD',
     'booking.confirmed': 'BOOKING_CONFIRMED',
+    'booking.declined': 'BOOKING_REJECTED',
     BOOKING_ALTERNATIVE_PROPOSED: 'ACTION_REQUIRED',
     'booking.released': 'BOOKING_RELEASED',
     'booking.hold.released': 'BOOKING_RELEASED',
