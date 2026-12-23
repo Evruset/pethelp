@@ -2,7 +2,7 @@ import { expect, test, type BrowserContext } from '@playwright/test';
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { randomUUID } from 'node:crypto';
 import { decodeJwt, SignJWT } from 'jose';
-import type { StaffScheduleCommand, StaffSchedulingSnapshot, StaffWorkingDay } from '../../lib/api/staff-scheduling';
+import type { ScheduleDraft, StaffScheduleCommand, StaffSchedulingSnapshot, StaffWorkingDay } from '../../lib/api/staff-scheduling';
 
 const clinicId = '31111111-1111-4111-8111-111111111111';
 const locationId = '32222222-2222-4222-8222-222222222222';
@@ -18,6 +18,7 @@ const upstream = `/v1/clinic/${clinicId}/locations/${locationId}`;
 const port = Number(process.env.CLINIC_PORTAL_MOCK_PORT ?? 3212);
 
 let backend: Server;
+let previews: { staffId: string; expectedVersion: number; date: string; draft?: Partial<ScheduleDraft> }[];
 let snapshot: StaffSchedulingSnapshot;
 let commands: { body: StaffScheduleCommand; idempotencyKey?: string; correlationId?: string }[];
 
@@ -30,8 +31,9 @@ test.afterAll(async () => {
 });
 test.beforeEach(() => {
   commands = [];
+  previews = [];
   snapshot = {
-    clinic: { name: 'Ветклиника', address: 'Лесная, 5', timezone: 'Europe/Moscow' },
+    clinic: { name: 'Ветклиника', address: 'Лесная, 5', timezone: 'Europe/Moscow', today: '2026-12-31' },
     role: 'CLINIC_ADMIN',
     staff: [
       { staffId: physicianId, displayName: 'Анна Волкова', employeeId, version: 3, days: hours() },
@@ -45,19 +47,19 @@ test.beforeEach(() => {
 test('administrator links a clinic doctor, sets hours and reviews a pending confirmation', async ({ page, context, baseURL }) => {
   await session(context, baseURL, 'CLINIC_ADMIN');
   await page.goto(`${prefix}/staff-scheduling`);
-  await expect(page.getByRole('heading', { name: 'Расписание врачей' })).toBeVisible();
-  await expect(page.getByText('Лесная, 5 · Europe/Moscow')).toBeVisible();
-  await page.getByRole('combobox', { name: 'Врач', exact: true }).selectOption(newPhysicianId);
+  await expect(page.getByRole('heading', { name: 'Свободные даты' })).toBeVisible();
+  await expect(page.getByText(/Лесная, 5 · Europe\/Moscow/)).toBeVisible();
+  await page.getByRole('region', { name: 'График работы специалиста' }).getByRole('combobox', { name: 'Специалист' }).selectOption(newPhysicianId);
   await page.getByRole('combobox', { name: 'Учётная запись врача' }).selectOption(candidateId);
   await page.getByRole('button', { name: 'Связать с карточкой' }).click();
   await expect(page.getByRole('status')).toContainText('Учётная запись привязана.');
   await expect(page.getByText(`Привязанный аккаунт ${candidateId}`)).toBeVisible();
-  await page.getByRole('checkbox', { name: 'Понедельник' }).check();
+  await page.getByRole('checkbox', { name: 'Понедельник, выходной' }).uncheck();
   await page.getByLabel('Понедельник, начало').fill('10:00');
   await page.getByRole('button', { name: 'Сохранить рабочие часы' }).click();
   await expect(page.getByRole('status')).toContainText('Рабочие часы сохранены.');
 
-  await page.getByRole('combobox', { name: 'Врач', exact: true }).selectOption(physicianId);
+  await page.getByRole('region', { name: 'График работы специалиста' }).getByRole('combobox', { name: 'Специалист' }).selectOption(physicianId);
   await page.getByRole('button', { name: 'Одобрить' }).click();
   await expect(page.getByText('Одобрен', { exact: true })).toBeVisible();
   expect(commands.map(({ body }) => body)).toEqual([
@@ -72,14 +74,113 @@ test('administrator links a clinic doctor, sets hours and reviews a pending conf
   }
 });
 
+test('compares a local draft with actual published times, preserves drafts by specialist and saves date changes', async ({ page, context, baseURL }) => {
+  await session(context, baseURL, 'CLINIC_ADMIN');
+  await page.goto(`${prefix}/staff-scheduling`);
+  const editor = page.getByRole('region', { name: 'График работы специалиста' });
+  const preview = page.getByRole('region', { name: 'Предпросмотр свободных дат' });
+  const specialist = editor.getByRole('combobox', { name: 'Специалист' });
+  await expect(page.getByRole('link', { name: 'Свободные даты' }).first()).toHaveAttribute('aria-current', 'page');
+  await expect(preview.getByLabel('Дата приёма')).toHaveValue('2027-01-01');
+  await expect(preview.getByText('13:00–13:30')).toBeVisible();
+  expect(previews[0]).toEqual({ staffId: physicianId, expectedVersion: 3, date: '2027-01-01' });
+  await editor.getByRole('button', { name: 'Добавить перерыв' }).click();
+  await expect(preview.getByText('На выбранную дату нет доступных слотов.')).toBeVisible();
+  await preview.getByRole('button', { name: 'Опубликовано' }).click();
+  await expect(preview.getByText('13:00–13:30')).toBeVisible();
+  await preview.getByRole('button', { name: 'Черновик' }).click();
+  await editor.getByLabel('Конец перерыва').fill('12:30');
+  await expect(page.getByRole('button', { name: 'Сохранить данные' })).toBeDisabled();
+  await editor.getByLabel('Конец перерыва').fill('13:45');
+  await editor.getByRole('button', { name: 'Добавить дату' }).click();
+  const dialog = page.getByRole('dialog');
+  await dialog.getByLabel('Тип изменения').selectOption('custom');
+  await dialog.getByLabel('Начало особой смены').fill('12:00');
+  await dialog.getByLabel('Причина или комментарий').fill('Дежурство');
+  await dialog.getByRole('button', { name: 'Добавить исключение' }).click();
+  await expect(editor.getByText('12:00–18:00')).toBeVisible();
+  await editor.getByRole('button', { name: 'Добавить дату' }).click();
+  await expect(dialog.getByRole('button', { name: 'Добавить исключение' })).toBeDisabled();
+  await page.keyboard.press('Escape');
+  await specialist.selectOption(newPhysicianId);
+  await expect(editor.getByText('Дежурство')).toHaveCount(0);
+  await specialist.selectOption(physicianId);
+  await expect(editor.getByText('Дежурство')).toBeVisible();
+  const adjustments = { breakTime: { start: '13:00', end: '13:45' },
+    exceptions: [{ date: '2027-01-01', opensAt: '12:00', closesAt: '18:00', reason: 'Дежурство' }] };
+  expect(commands).toHaveLength(0);
+  await page.getByRole('button', { name: 'Сохранить данные' }).click();
+  await expect(page.getByRole('status')).toContainText('Рабочие часы сохранены');
+  expect(commands[0].body).toMatchObject({ action: 'SET_HOURS', staffId: physicianId, expectedVersion: 3, adjustments });
+  await page.reload();
+  await expect(editor.getByText('Дежурство')).toBeVisible();
+  await editor.getByRole('button', { name: 'Удалить исключение' }).click();
+  await editor.getByRole('button', { name: 'Убрать перерыв' }).click();
+  await page.getByRole('button', { name: 'Сохранить данные' }).click();
+  await expect(page.getByRole('status')).toContainText('Рабочие часы сохранены');
+  expect(commands[1].body).toMatchObject({ expectedVersion: 4, adjustments: { breakTime: null, exceptions: [] } });
+});
+
+test('does not publish seven days off when adding only a break to an unconfigured physician', async ({ page, context, baseURL }) => {
+  await session(context, baseURL, 'CLINIC_ADMIN');
+  await page.goto(`${prefix}/staff-scheduling`);
+  const editor = page.getByRole('region', { name: 'График работы специалиста' });
+  await editor.getByLabel('Специалист').selectOption(newPhysicianId);
+  await editor.getByRole('button', { name: 'Добавить перерыв' }).click();
+  const adjustments = { breakTime: { start: '13:00', end: '13:30' }, exceptions: [] };
+  await expect.poll(() => previews.at(-1)?.draft).toEqual({ adjustments });
+  await page.getByRole('button', { name: 'Сохранить данные' }).click();
+  await expect(page.getByRole('status')).toContainText('Рабочие часы сохранены');
+  expect(commands[0].body).toEqual({ action: 'SET_HOURS', staffId: newPhysicianId, expectedVersion: 1, adjustments });
+  expect(snapshot.staff[1].days).toEqual([]);
+});
+
+test('selects date, service and preview doctor independently, at phone width', async ({ page, context, baseURL }) => {
+  await session(context, baseURL, 'CLINIC_ADMIN');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(`${prefix}/staff-scheduling`);
+  const preview = page.getByRole('region', { name: 'Предпросмотр свободных дат' });
+  await expect(preview.getByText('13:00–13:30')).toBeVisible();
+  await preview.getByLabel('Услуга').selectOption('vaccine');
+  await expect(preview.getByText('На выбранную дату нет доступных слотов.')).toBeVisible();
+  await preview.getByRole('button', { name: /2 января/ }).click();
+  await expect(preview.getByText('14:00–14:30')).toBeVisible();
+  await preview.getByLabel('Специалист').selectOption(newPhysicianId);
+  await expect.poll(() => previews.at(-1)?.staffId).toBe(newPhysicianId);
+  await expect(page.getByRole('heading', { name: 'Анна Волкова' })).toBeVisible();
+  await page.getByRole('button', { name: 'Добавить дату' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Добавить исключение' }).click();
+  await expect(page.getByText('Нет приёма', { exact: true })).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await page.getByRole('button', { name: 'Сбросить' }).click();
+  await expect(page.getByText('Нет приёма', { exact: true })).toHaveCount(0);
+  expect(commands).toHaveLength(0);
+});
+
+test('removes the editor and preview after the administrator loses branch access', async ({ page, context, baseURL }) => {
+  await session(context, baseURL, 'CLINIC_ADMIN');
+  await page.goto(`${prefix}/staff-scheduling`);
+  await expect(page.getByText('13:00–13:30')).toBeVisible();
+  await page.route(`**${api}`, (route) => route.fulfill({ status: 403, json: { code: 'LOCATION_SCOPE_DENIED' } }));
+  await page.getByRole('button', { name: 'Обновить окна' }).click();
+  await expect(page.locator('main').getByRole('alert')).toContainText('нет доступа');
+  await expect(page.getByRole('heading', { name: 'Анна Волкова' })).toHaveCount(0);
+  await expect(page.getByRole('region', { name: 'Предпросмотр свободных дат' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Сохранить данные' })).toHaveCount(0);
+});
+
 test('doctor opens personal scheduling from visits and requests a change only for self', async ({ page, context, baseURL }) => {
   await session(context, baseURL, 'CLINIC_VETERINARIAN', employeeId);
   await page.goto(`${prefix}/vet/visits`);
   await page.getByRole('link', { name: 'Моё расписание' }).click();
   await expect(page.getByRole('heading', { name: 'Анна Волкова' })).toBeVisible();
-  await expect(page.getByRole('combobox', { name: 'Врач', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('region', { name: 'График работы специалиста' }).getByRole('combobox', { name: 'Специалист' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Сохранить рабочие часы' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Одобрить' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Добавить дату' })).toHaveCount(0);
+  await expect(page.getByRole('region', { name: 'Предпросмотр свободных дат' })).toHaveCount(0);
+  expect((await context.request.post(api, { data: { action: 'PREVIEW', staffId: physicianId } })).status()).toBe(403);
+  expect(previews).toHaveLength(0);
   await page.getByLabel('Понедельник, начало').fill('11:00');
   await page.getByRole('button', { name: 'Запросить изменение' }).click();
   await expect(page.getByRole('status')).toContainText('Запрос на изменение расписания отправлен.');
@@ -124,6 +225,24 @@ async function handleBackend(request: IncomingMessage, response: ServerResponse)
     clinicScopes: [{ clinicId, locationId }],
   });
   if (path === `${upstream}/vet/visits`) return send(response, 200, []);
+  if (path === `${upstream}/staff-scheduling/preview` && request.method === 'POST' && isAdmin) {
+    const buffer: Buffer[] = [];
+    for await (const chunk of request) buffer.push(chunk as Buffer);
+    const input = JSON.parse(Buffer.concat(buffer).toString('utf8')) as typeof previews[number];
+    previews.push(input);
+    const vaccine = input.date === '2027-01-02';
+    const serviceId = vaccine ? 'vaccine' : 'exam';
+    const start = vaccine ? '11' : '10';
+    return send(response, 200, {
+      services: [
+        { id: 'exam', displayName: 'Осмотр', durationMinutes: 30, priceAmount: '1200', currency: 'RUB' },
+        { id: 'vaccine', displayName: 'Вакцинация', durationMinutes: 30, priceAmount: '900', currency: 'RUB' },
+      ],
+      slots: [{ serviceId, startsAt: `${input.date}T${start}:00:00Z`, endsAt: `${input.date}T${start}:30:00Z`,
+        draft: !input.draft?.adjustments?.breakTime, published: true }],
+      publicProfile: false,
+    });
+  }
   if (path !== `${upstream}/staff-scheduling`) return send(response, 404, { code: 'NOT_FOUND' });
   if (request.method === 'GET') return send(response, 200, isAdmin ? snapshot : {
     role: 'CLINIC_VETERINARIAN', clinic: snapshot.clinic,
@@ -137,7 +256,10 @@ async function handleBackend(request: IncomingMessage, response: ServerResponse)
   if (body.action === 'LINK' || body.action === 'SET_HOURS') {
     const staff = snapshot.staff.find((item) => item.staffId === body.staffId)!;
     if (body.action === 'LINK') staff.employeeId = body.employeeId;
-    else staff.days = body.days;
+    else {
+      if (body.days) staff.days = body.days;
+      if (body.adjustments) staff.adjustments = body.adjustments;
+    }
     staff.version += 1;
   } else if (body.action === 'RESOLVE') {
     const matching = snapshot.requests.find((item) => item.requestId === body.requestId)!;

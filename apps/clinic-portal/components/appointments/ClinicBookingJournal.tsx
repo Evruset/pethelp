@@ -10,9 +10,11 @@ import {fetchClinicWorkspaceHome, type ClinicWorkspaceHome} from '@/lib/api/clin
 import {loadJournalAppointments, journalAppointmentsComplete, type JournalAppointments} from '@/lib/journal-appointments';
 import {isJournalDay, journalDayAt, journalReturnHref, shiftJournalDay} from '@/lib/journal-day';
 import {timezoneLabel} from '@/lib/product-display';
+import {searchDay, searchDayAppointments, withoutSearchDay} from '@/lib/journal-search';
+import {WorkspaceAppointment} from './WorkspaceAppointment';
 import {AppointmentCard} from './ClinicAppointmentsRegistry';
 
-type Props = {workspace?:ClinicWorkspaceHome; onScopeLoss?:()=>void; onDecision?:()=>void; clinicId:string; locationId:string; initialDay?:string; alternativeEnabled:boolean; auditEnabled:boolean; patientsEnabled:boolean};
+type Props = {pilot?:boolean; workspace?:ClinicWorkspaceHome; onScopeLoss?:()=>void; onDecision?:()=>void; clinicId:string; locationId:string; initialDay?:string; alternativeEnabled:boolean; auditEnabled:boolean; patientsEnabled:boolean};
 
 export function ClinicBookingJournal(props:Props) {
   const effective=useEffectiveSession();
@@ -23,7 +25,7 @@ export function ClinicBookingJournal(props:Props) {
   return <ScopedJournal key={identity} {...props}/>;
 }
 
-function ScopedJournal({workspace,onScopeLoss,onDecision,clinicId,locationId,initialDay,alternativeEnabled,auditEnabled,patientsEnabled}:Props) {
+function ScopedJournal({pilot,workspace,onScopeLoss,onDecision,clinicId,locationId,initialDay,alternativeEnabled,auditEnabled,patientsEnabled}:Props) {
   const effective=useEffectiveSession();
   const queueAllowed=effective.hasCapability('booking.queue.read');
   const registryAllowed=effective.hasCapability('appointment.registry.read');
@@ -92,46 +94,91 @@ function ScopedJournal({workspace,onScopeLoss,onDecision,clinicId,locationId,ini
   const today=journalDayAt(metadata.serverNow,timezone);
   const current=appointments?.day===day?appointments:null;
   const complete=current&&journalAppointmentsComplete(current);
-  const matching=current?.items.filter(item=>[item.pet.name,item.service?.displayName??''].join(' ').toLocaleLowerCase('ru-RU').includes(search.trim().toLocaleLowerCase('ru-RU')))??[];
+  const matching = embedded
+    ? searchDayAppointments(current?.items ?? [], search, day, timezone)
+    : current?.items.filter(item => [item.pet.name, item.service?.displayName ?? ''].join(' ')
+        .toLocaleLowerCase('ru-RU').includes(search.trim().toLocaleLowerCase('ru-RU'))) ?? [];
+  const requests = !queueAllowed ? null : queue ? (
+    <ClinicQueueClientV2 clinicId={clinicId} locationId={locationId} initialQueue={queue}
+      embedded priority={embedded} pilot={pilot} day={day} timezone={timezone} canDecide={canDecide}
+      canInspectHold={effective.hasCapability('booking.hold.read')} canReplayHold={effective.hasCapability('booking.replay.read')}
+      canProposeAlternative={alternativeEnabled} canViewAudit={auditEnabled}
+      onAccessLost={loseAccess} onReadback={readback} onBusyChange={setBusy} onSelectDay={chooseDay}/>
+  ) : queueError ? (
+    <p role="alert">Заявки временно недоступны. <button type="button" onClick={()=>window.location.reload()}>Повторить</button></p>
+  ) : <p role="status">Загружаем заявки…</p>;
+
+  function chooseDay(next:string) {
+    if (busy || !isJournalDay(next)) return;
+    if (embedded) setSearch(withoutSearchDay);
+    selectDay(next);
+  }
+  const updateSearch = (value:string) => {
+    setSearch(value);
+    const requested = embedded && searchDay(value);
+    if (requested) selectDay(requested);
+  };
   const Root=embedded?'section':'main';
   const dateLabel=new Intl.DateTimeFormat('ru-RU',{day:'numeric',month:'long',timeZone:'UTC'}).format(new Date(day+'T12:00:00Z'));
-  return <Root className="vh-journal vh-ds-workspace" data-layout="wide" aria-labelledby="journal-title">
-    {!embedded && <header className="vh-journal-header"><div><h1 id="journal-title" tabIndex={-1}>Журнал записи</h1>
-      <p>{timezoneLabel(timezone)}{!metadata.context?' · Часовой пояс филиала недоступен, показано UTC':''}</p></div></header>}
-    <div className="crm-hero">
-      <div><small>{canDecide?'Регистратура':'Рабочий стол'}</small>
-        <h2 id={embedded?'journal-title':undefined} tabIndex={embedded?-1:undefined}>Сегодня главное — движение записей</h2>
-        <p>{queueAllowed && canDecide?'Обрабатывайте заявки по порядку поступления. ':''}Проверяйте время и статус визитов на выбранную дату.</p>
-      </div>
-      {effective.hasCapability('schedule.read')&&<Link href={`${base}/schedule`}>Календарь клиники</Link>}
-    </div>
-    {canDecide?<ClinicalOversight clinicId={clinicId} locationId={locationId}/>:null}
-    <div className="vh-journal-day" aria-label="Рабочий день">
-      <button type="button" disabled={busy||day==='0001-01-01'} aria-label="Предыдущий день" onClick={()=>selectDay(shiftJournalDay(day,-1))}>←</button>
-      <label><span className="sr-only">Рабочий день</span><input type="date" value={day} min="0001-01-01" max="9999-12-31" disabled={busy} onChange={event=>selectDay(event.target.value)}/></label>
-      <button type="button" disabled={busy||day==='9999-12-31'} aria-label="Следующий день" onClick={()=>selectDay(shiftJournalDay(day,1))}>→</button>
-      <button type="button" disabled={busy} onClick={()=>selectDay(today)}>Сегодня</button>
+  const dayControls = (
+    <div className="vh-journal-day" role="search" aria-label="Рабочий день">
+      {embedded && registryAllowed && <div className="desk-search">
+        <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+          <circle cx="10.5" cy="10.5" r="6.5"/><path d="M16 16l5 5"/>
+        </svg>
+        <input type="search" aria-label="Поиск в загруженных записях" value={search} maxLength={100}
+          disabled={busy} onChange={event=>updateSearch(event.target.value)}
+          placeholder="Специалист, время, дата, питомец, услуга"/>
+      </div>}
+      <button type="button" disabled={busy||day==='0001-01-01'} aria-label="Предыдущий день" onClick={()=>chooseDay(shiftJournalDay(day,-1))}>←</button>
+      <label><span className="sr-only">Рабочий день</span><input type="date" value={day} min="0001-01-01" max="9999-12-31" disabled={busy} onChange={event=>chooseDay(event.target.value)}/></label>
+      <button type="button" disabled={busy||day==='9999-12-31'} aria-label="Следующий день" onClick={()=>chooseDay(shiftJournalDay(day,1))}>→</button>
+      <button type="button" disabled={busy} onClick={()=>chooseDay(today)}>Сегодня</button>
       {registryAllowed && <>
-        <input type="search" aria-label="Поиск в загруженных записях" value={search} maxLength={100} onChange={event=>setSearch(event.target.value)} placeholder="Питомец или услуга"/>
+        {!embedded && <input type="search" aria-label="Поиск в загруженных записях" value={search} maxLength={100} onChange={event=>setSearch(event.target.value)} placeholder="Питомец или услуга"/>}
         <Link href={`${base}/appointments?view=registry`}>Все записи</Link>
       </>}
     </div>
+  );
+  return <Root className="vh-journal vh-ds-workspace" data-layout="wide" aria-labelledby="journal-title">
+    {!embedded && <header className="vh-journal-header"><div><h1 id="journal-title" tabIndex={-1}>Журнал записи</h1>
+      <p>{timezoneLabel(timezone)}{!metadata.context?' · Часовой пояс филиала недоступен, показано UTC':''}</p></div></header>}
+    {!embedded && <div className="crm-hero">
+      <div><small>{canDecide?'Регистратура':'Рабочий стол'}</small>
+        <h2>Сегодня главное — движение записей</h2>
+        <p>{queueAllowed && canDecide?'Обрабатывайте заявки по порядку поступления. ':''}Проверяйте время и статус визитов на выбранную дату.</p>
+      </div>
+      {effective.hasCapability('schedule.read')&&<Link href={`${base}/schedule`}>Календарь клиники</Link>}
+    </div>}
+    {!embedded && canDecide?<ClinicalOversight clinicId={clinicId} locationId={locationId}/>:null}
+    {embedded && <h2 id="journal-title" tabIndex={-1} className="sr-only">Записи и заявки</h2>}
+    {(!embedded || !registryAllowed) && dayControls}
+    {embedded && !registryAllowed && <div className="desk-priority">{requests}</div>}
     {registryAllowed && <div className="crm-counts">
       {Object.entries({SCHEDULED:'В расписании',COMPLETED:'Завершены',NO_SHOW:'Неявки',CANCELLED:'Отменены'}).map(([code,label])=>
         <div key={code}><span>{label}</span><strong>{current&&!appointmentError&&!loading?current.items.filter(item=>item.statusCode===code).length:'—'}</strong>
           <small>{complete&&!appointmentError&&!loading?dateLabel:'По загруженным записям'}</small></div>)}
     </div>}
+    {embedded && canDecide && <ClinicalOversight clinicId={clinicId} locationId={locationId}/>}
     <div className="crm-feeds">
     {registryAllowed&&<section className="vh-journal-appointments" aria-labelledby="journal-appointments-title">
-      <header><div><h2 id="journal-appointments-title">Записи на {dateLabel}</h2><p>Время филиала · {timezoneLabel(timezone)}</p></div><button type="button" disabled={loading||busy} onClick={()=>void loadAppointments()}>Обновить записи</button></header>
-<p role="status">Найдено: {matching.length} из {current?.items.length??0} загруженных записей. Поиск ограничен выбранным днём и загруженными страницами.</p>
+      <header><div><h2 id="journal-appointments-title">Записи на {dateLabel}</h2><p>Время филиала · {timezoneLabel(timezone)}</p></div>
+        {embedded && effective.hasCapability('schedule.read') && <Link className="desk-calendar" href={`${base}/schedule`}>Календарь клиники</Link>}
+        <button type="button" disabled={loading||busy} onClick={()=>void loadAppointments()}>Обновить записи</button></header>
+      {embedded && dayControls}
+      {embedded && queueAllowed && <div className="desk-priority">{requests}</div>}
+      {(!embedded || search.trim()) && <p role="status">Найдено: {matching.length} из {current?.items.length??0} загруженных записей. Поиск ограничен выбранным днём и загруженными страницами.</p>}
       {loading&&<p role="status" aria-busy="true">Загружаем записи…</p>}
       {appointmentError&&<p role="alert">Не удалось получить полный актуальный список. {current?'Показаны ранее загруженные данные. ':''}<button type="button" disabled={loading} onClick={()=>void loadAppointments()}>Повторить</button></p>}
       {current&&!complete&&<p role="status">Список за день загружен частично. <button type="button" disabled={loading} onClick={()=>void loadAppointments(true)}>Загрузить ещё</button></p>}
       {current?.items.length===0&&complete&&!appointmentError&&!loading&&<p className="vh-journal-empty">На выбранный день записей нет.</p>}
-      {current&&<ul className="vh-journal-list">{matching.map(item=><AppointmentCard key={item.appointmentId} item={item} clinicId={clinicId} locationId={locationId} journalDay={day} timezone={timezone} patientsEnabled={patientsEnabled} />)}</ul>}
+      {current&&<ul className="vh-journal-list">{matching.map(item=>embedded ?
+        <WorkspaceAppointment key={item.appointmentId} item={item} clinicId={clinicId} locationId={locationId}
+          day={day} timezone={timezone} canReadPatient={patientsEnabled && effective.hasCapability('patient.admin.read')}
+          onAccessLost={loseAccess}/> :
+        <AppointmentCard key={item.appointmentId} item={item} clinicId={clinicId} locationId={locationId} journalDay={day} timezone={timezone} patientsEnabled={patientsEnabled} />)}</ul>}
     </section>}
-    {queueAllowed?<>{queue?<ClinicQueueClientV2 clinicId={clinicId} locationId={locationId} initialQueue={queue} embedded day={day} timezone={timezone} canDecide={canDecide} canInspectHold={effective.hasCapability('booking.hold.read')} canReplayHold={effective.hasCapability('booking.replay.read')} canProposeAlternative={alternativeEnabled} canViewAudit={auditEnabled} onAccessLost={loseAccess} onReadback={readback} onBusyChange={setBusy} onSelectDay={selectDay}/>:queueError?<p role="alert">Заявки временно недоступны. <button type="button" onClick={()=>window.location.reload()}>Повторить</button></p>:<p role="status">Загружаем заявки…</p>}</>:null}
+    {!embedded && requests}
     </div>
   </Root>;
 }

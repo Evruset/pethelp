@@ -65,10 +65,14 @@ describe('Location blackout HTTP contract (real PostgreSQL)', () => {
         return server().post(`/v1/clinic/${clinicId}/locations/${locationId}/schedule/${path}`)
           .set('Authorization', `Bearer ${adminToken}`).set('Idempotency-Key', key);
       },
-      setPhysicianHours(staffId: string, expectedVersion: number, days: object[]) {
+      preview(body: object) {
+        return server().post(`/v1/clinic/${clinicId}/locations/${locationId}/staff-scheduling/preview`)
+          .set('Authorization', `Bearer ${adminToken}`).send(body);
+      },
+      setPhysicianHours(staffId: string, expectedVersion: number, days: object[] | undefined, adjustments?: object) {
         return server().post(`/v1/clinic/${clinicId}/locations/${locationId}/staff-scheduling`)
           .set('Authorization', `Bearer ${adminToken}`).set('Idempotency-Key', randomUUID())
-          .send({ action: 'SET_HOURS', staffId, expectedVersion, days });
+          .send({ action: 'SET_HOURS', staffId, expectedVersion, days, adjustments });
       },
       hours(opensAt: string, closesAt: string) {
         const openDay = startsAt.getUTCDay();
@@ -324,6 +328,71 @@ describe('Location blackout HTTP contract (real PostgreSQL)', () => {
       WHERE aggregate_type = 'clinic_location' AND aggregate_id = $1 ORDER BY event_sequence
     `, [f.locationId]);
     expect(events.rows.map((row) => row.aggregate_version)).toEqual([1, 2, 3]);
+  });
+
+  it('previews actual windows, enforces date overrides and half-open breaks, and rejects losing an existing hold', async () => {
+    const f = await fixture();
+    const { staff: [staffId, other] } = await f.addAssignments();
+    const date = f.slot(0, 30).startsAt.slice(0, 10);
+    const publish = async (minute: number, staff = staffId) =>
+      (await f.command('manual-slots').send({ ...f.slot(minute, minute + 30), staffId: staff }).expect(201)).body;
+    const before = await publish(-30), blocked = await publish(0), after = await publish(30);
+    await publish(60);
+    await publish(0, other);
+    await f.command('working-hours').send({ days: f.hours('11:30', '13:00') }).expect(200);
+    const days = f.hours('15:00', '16:00');
+    const special = { date, opensAt: '11:00', closesAt: '14:00', reason: 'Замена' };
+    const adjustments = { breakTime: { start: '12:00', end: '12:30' }, exceptions: [special] };
+    const preview = (expectedVersion: number, proposal: object) => f.preview({
+      staffId, expectedVersion, date, draft: { days, adjustments: proposal },
+    });
+    const proposed = (await preview(1, adjustments).expect(200)).body;
+    expect(proposed.slots).toEqual([before, blocked, after].map((row) => ({
+      startsAt: row.startsAt, endsAt: row.endsAt, serviceId: f.serviceId, draft: row !== blocked, published: true,
+    })));
+    expect((await f.ownerAvailability().expect(200)).body.slots).toHaveLength(4);
+    await f.setPhysicianHours(staffId, 1, days, adjustments).expect(204);
+    await f.book(blocked.id, blocked.version).expect(422);
+    expect((await f.ownerAvailability().expect(200)).body.slots).toHaveLength(3);
+    const closed = { breakTime: null, exceptions: [{ ...special, opensAt: null, closesAt: null }] };
+    expect((await preview(2, closed).expect(200)).body.slots).toMatchObject([
+      { published: true, draft: false }, { published: true, draft: false },
+    ]);
+    await f.book(before.id, before.version).expect(201);
+    expect((await preview(2, closed).expect(200)).body.slots).toHaveLength(1);
+    await f.setPhysicianHours(staffId, 2, days, closed).expect(409);
+    await f.setPhysicianHours(staffId, 2, days, { ...adjustments, breakTime: { start: '11:45', end: '12:00' } }).expect(409);
+    await f.setPhysicianHours(staffId, 2, days, { breakTime: null, exceptions: [] }).expect(409);
+    await f.setPhysicianHours(staffId, 2, days).expect(204);
+    expect((await f.ownerAvailability().expect(200)).body.slots).toHaveLength(2);
+  });
+
+  it('keeps unconfigured weeks open on adjustment-only saves and covers both dates of an overnight window', async () => {
+    const f = await fixture();
+    const { staff: [staffId] } = await f.addAssignments();
+    const publish = async (start: number) =>
+      (await f.command('manual-slots').send({ ...f.slot(start, start + 30), staffId }).expect(201)).body;
+    const ordinary = await publish(0);
+    const occupied = await publish(60);
+    const overnight = await publish(705);
+    await f.book(occupied.id, occupied.version).expect(201);
+    const date = ordinary.startsAt.slice(0, 10);
+    const nextDay = f.slot(1440, 1470).startsAt.slice(0, 10);
+    const pause = { breakTime: { start: '00:00', end: '00:30' }, exceptions: [] };
+    const preview = (expectedVersion: number, adjustments: object) => f.preview({ staffId, expectedVersion, date, draft: { adjustments } });
+    expect((await preview(1, pause).expect(200)).body.slots).toMatchObject([
+      { startsAt: ordinary.startsAt, published: true, draft: true },
+      { startsAt: overnight.startsAt, published: true, draft: false },
+    ]);
+    await f.setPhysicianHours(staffId, 1, undefined, pause).expect(204);
+    expect((await database.query('SELECT 1 FROM clinic_schema.staff_working_hours WHERE staff_id=$1', [staffId])).rowCount).toBe(0);
+    expect((await f.ownerAvailability().expect(200)).body.slots).toEqual([expect.objectContaining({ slotId: ordinary.id })]);
+    const closed = { breakTime: null, exceptions: [{ date: nextDay, opensAt: null, closesAt: null, reason: 'Нет приёма' }] };
+    expect((await preview(2, closed).expect(200)).body.slots).toHaveLength(1);
+    await f.setPhysicianHours(staffId, 2, undefined, closed).expect(204);
+    await f.book(overnight.id, overnight.version).expect(422);
+    await f.setPhysicianHours(staffId, 3, undefined, { breakTime: null, exceptions: [] }).expect(204);
+    expect((await f.ownerAvailability().expect(200)).body.slots).toHaveLength(2);
   });
 
   it('accepts an unrelated day edit when a historical hold was already outside hours', async () => {

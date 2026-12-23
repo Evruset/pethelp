@@ -65,6 +65,7 @@ describe('Clinic staff scheduling HTTP contract (PostgreSQL)', () => {
       receptionist: await sign(receptionId, Role.CLINIC_RECEPTIONIST),
       staleAdmin: await sign(vetId, Role.CLINIC_ADMIN),
       read: (token: string, id = location) => server().get(url(id)).set('Authorization', `Bearer ${token}`),
+      preview: (token: string, body: object) => server().post(url() + '/preview').set('Authorization', `Bearer ${token}`).send(body),
       post: (token: string, body: object, key = randomUUID()) => server().post(url()).set('Authorization', `Bearer ${token}`)
         .set('Idempotency-Key', key).send(body),
       set: { action: 'SET_HOURS', staffId, expectedVersion: 2, days },
@@ -132,7 +133,7 @@ describe('Clinic staff scheduling HTTP contract (PostgreSQL)', () => {
     await f.post(f.admin, confirmation).expect(422);
     await f.post(f.vet, change).expect(204);
     const pending = (await f.read(f.vet).expect(200)).body;
-    expect(pending.staff).toEqual([{ staffId: f.staffId, displayName: 'A', employeeId: f.vetId, days: [], version: 2 }]);
+    expect(pending.staff).toEqual([{ staffId: f.staffId, displayName: 'A', employeeId: f.vetId, days: [], version: 2, specialty: null, adjustments: { breakTime: null, exceptions: [] } }]);
     expect(pending.requests).toMatchObject([{ kind: 'CHANGE', days, status: 'PENDING' }, { kind: 'CONFIRM', status: 'APPROVED' }]);
     const resolution = approve(pending.requests[0].requestId);
     const key = randomUUID();
@@ -206,5 +207,45 @@ describe('Clinic staff scheduling HTTP contract (PostgreSQL)', () => {
     expect((await db.query('SELECT 1 FROM booking_schema.idempotency_records WHERE idempotency_key = $1', [key])).rowCount).toBe(0);
     await db.query(`UPDATE clinic_schema.appointment_slots SET ${counter} = 0 WHERE staff_id = $1`, [f.staffId]);
     await f.post(f.admin, resolution, key).expect(204);
+  });
+
+  it('limits preview and date edits to the branch administrator and validates times, dates and fields', async () => {
+    const f = await fixture();
+    const date = new Date(Date.now() + 3 * 86400000).toISOString().slice(0, 10);
+    const entry = { date, opensAt: null, closesAt: null, reason: 'Выходной' };
+    const adjustments = { breakTime: null, exceptions: [entry] };
+    const input = { date, staffId: f.staffId, expectedVersion: 1, draft: { days, adjustments } };
+    for (const token of [f.vet, f.staleAdmin, f.receptionist]) await f.preview(token, input).expect(403);
+    await f.preview(f.admin, { ...input, staffId: f.foreignStaff }).expect(404);
+    await f.preview(f.admin, { ...input, expectedVersion: 2 }).expect(409);
+    await f.preview(f.admin, { ...input, date: '2027-02-29' }).expect(400);
+    await f.post(f.vet, { ...change, adjustments }).expect(400);
+    for (const invalid of [
+      { exceptions: [entry, entry] }, { exceptions: [{ ...entry, date: '2027-02-30' }] },
+      { exceptions: [{ ...entry, opensAt: '12:00' }] }, { exceptions: [{ ...entry, reason: 'a'.repeat(101) }] },
+      { exceptions: [{ ...entry, staffId: f.peerStaff }] }, { breakTime: { start: '12:00', end: '12:00' } },
+      { breakTime: { start: '16:00', end: '15:00' } }, { breakTime: { start: '10:00', end: '24:00' } },
+    ]) await f.post(f.admin, { ...f.set, expectedVersion: 1, adjustments: { ...adjustments, ...invalid } }).expect(400);
+    await f.post(f.admin, { ...f.set, expectedVersion: 1, adjustments: { ...adjustments, exceptions: [{ ...entry, date: '2001-01-01' }] } }).expect(400);
+    expect((await f.read(f.admin).expect(200)).body.staff[0].version).toBe(1);
+  });
+
+  it('keeps a break and special day through weekly approval and supports explicit clearing and replay', async () => {
+    const f = await fixture();
+    await f.post(f.admin, f.link).expect(204);
+    const date = new Date(Date.now() + 3 * 86400000).toISOString().slice(0, 10);
+    const adjustments = { breakTime: { start: '13:00', end: '13:30' },
+      exceptions: [{ date, opensAt: '10:00', closesAt: '15:00', reason: 'Короткий день' }] };
+    const key = randomUUID();
+    await f.post(f.admin, { ...f.set, adjustments }, key).expect(204);
+    await f.post(f.admin, { ...f.set, adjustments }, key).expect(204);
+    await f.post(f.admin, { ...f.set, adjustments: { ...adjustments, breakTime: null } }, key).expect(409);
+    expect((await f.read(f.vet).expect(200)).body.staff).toMatchObject([{ version: 3, adjustments }]);
+    await f.post(f.vet, { ...change, expectedVersion: 3 }).expect(204);
+    await f.post(f.admin, approve((await f.read(f.admin)).body.requests[0].requestId)).expect(204);
+    expect((await f.read(f.vet).expect(200)).body.staff).toMatchObject([{ version: 4, adjustments }]);
+    const cleared = { breakTime: null, exceptions: [] };
+    await f.post(f.admin, { ...f.set, expectedVersion: 4, adjustments: cleared }).expect(204);
+    expect((await f.read(f.vet).expect(200)).body.staff).toMatchObject([{ version: 5, adjustments: cleared }]);
   });
 });

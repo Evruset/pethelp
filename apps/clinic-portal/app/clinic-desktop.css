@@ -136,3 +136,154 @@
   .vh-crm-shell .vh-workspace-header { align-items: flex-start; gap: 10px; }
   .vh-crm-shell .vh-journal-day input[type=search] { flex-basis: 170px; }
 }
+
+/* Reception desk. The standalone journal keeps its two-column view. */
+.vh-crm-shell .vh-workspace {
+  width: 100%;
+  margin-inline: auto;
+}
+.vh-workspace .vh-journal {
+  container-type: inline-size;
+  width: 100%;
+}
+.vh-workspace .vh-journal-day { justify-content: center; }
+.desk-search { flex: 1 1 355px; position: relative; min-width: 0; }
+.desk-search svg { position: absolute; width: 20px; left: 14px; top: 12px; color: #506581; pointer-events: none; }
+.vh-workspace .vh-journal-day .desk-search input[type=search] {
+  width: 100%;
+  padding-inline-start: 43px;
+  color: #18264b;
+  border-color: #b9cbe3;
+}
+.desk-search input::placeholder { color: #556d8e; opacity: 1; }
+.vh-workspace .crm-feeds { grid-template-columns: minmax(0, 1fr); }
+.vh-workspace .crm-counts > div { padding: 13px; text-align: center; align-content: center; }
+.vh-workspace .vh-workspace-facts > div { text-align: center; }
+.desk-priority > .vh-journal-requests { margin: 0; }
+.desk-requests-header { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.desk-requests-header button, .desk-calendar {
+  margin-inline-start: auto;
+  min-height: 44px;
+  color: #234a94;
+  font-size: 14px;
+  font-weight: 600;
+  padding: 8px 10px;
+  border-radius: 9px;
+}
+.desk-calendar { display: inline-flex; align-items: center; }
+.desk-requests-header button:hover, .desk-calendar:hover { background: #edf4ff; }
+.desk-badge {
+  background: #eff4f9;
+  color: #455e7e;
+  border-radius: 99px;
+  padding: 5px 11px;
+  font-size: 13px;
+  font-weight: 650;
+}
+[data-pending="true"] .desk-badge { background: #ffe5ac; color: #784409; }
+.desk-priority .vh-journal-requests .vh-queue-panel {
+  background: transparent;
+  border: 0;
+  padding: 0;
+}
+.desk-priority .vh-queue-panel tbody tr {
+  grid-template-columns: minmax(100px,.55fr) minmax(0,1.45fr) minmax(0,1.4fr) max-content;
+  align-items: center;
+  padding: 14px 16px;
+  background: #fff8e9;
+  border-color: #edcb8d;
+  border-inline-start: 5px solid #dd8b19;
+}
+.desk-priority .vh-queue-panel tbody tr[data-critical] {
+  background: #fff1f2;
+  border-color: #fecdd3;
+  border-inline-start-color: #be123c;
+}
+.desk-priority .vh-queue-panel tbody tr:last-child { margin-bottom: 0; }
+.desk-priority .vh-queue-panel tbody tr td { border: none; }
+.desk-priority .vh-queue-panel td:last-child { grid-column: auto; }
+.desk-priority .vh-queue-panel td:first-child time { font-size: 16px; }
+.desk-priority .vh-journal-note { background: transparent; border: none; padding: 0; margin-top: 4px; font-size: 14px; }
+.vh-workspace .vh-journal-appointments > header { align-items: center; }
+.vh-workspace .vh-journal-appointments > header > div { margin-inline-end: auto; }
+.vh-workspace .vh-journal-list { margin-bottom: 0; }
+.vh-workspace .vh-journal-list > li { padding: 14px 16px; }
+.desk-visit {
+  display: grid;
+  grid-template-columns: minmax(130px,.8fr) minmax(100px,.85fr) minmax(0,1.8fr) auto;
+  gap: 14px;
+  align-items: center;
+  font-size: 14px;
+  color: #18264b;
+}
+.desk-visit > div { min-width: 0; }
+.desk-visit time, .desk-visit strong { display: block; font-size: 15px; font-weight: 650; }
+.desk-visit time { font-size: 16px; font-variant-numeric: tabular-nums; }
+.desk-status { display: inline-flex; margin-top: 5px; padding: 3px 9px; border-width: 1px; border-radius: 20px; font-size: 12px; font-weight: 600; }
+.desk-visit strong + span { display: block; color: #506581; margin-top: 4px; }
+.desk-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.desk-actions :is(button,a) {
+  display: inline-flex;
+  gap: 6px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  font-size: 14px;
+  font-weight: 600;
+  align-items: center;
+  justify-content: center;
+  color: #214985;
+}
+.desk-actions :is(button,a):hover { background: #edf4ff; }
+.desk-actions button:first-child { border: 1px solid #b8cde8; }
+.desk-actions a:first-child { color: white; background: #234a94; }
+.desk-actions a:first-child:hover { background: #183e81; }
+.vh-queue-modal.desk-modal {
+  position: fixed;
+  inset: 0;
+  margin: auto;
+  width: min(540px, calc(100vw - 32px));
+  max-height: calc(100dvh - 40px);
+  height: fit-content;
+  padding: 20px 24px 24px;
+  border-radius: 20px;
+  background: #fff;
+  color: #18264b;
+  box-shadow: 0 20px 60px rgb(10 34 72 / 22%);
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+}
+.vh-queue-modal.desk-modal::backdrop { background: rgb(13 33 64 / 42%); }
+.desk-modal header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+.desk-modal header button { width: 44px; background: #eff4fa; border-radius: 50%; font-size: 24px; }
+.desk-modal h2:focus { outline: none; }
+.vh-workspace .desk-modal dl { margin: 0; }
+.desk-modal dl > div { display: grid; grid-template-columns: 32% 1fr; gap: 10px; padding: 12px 0; border-top: 1px solid #e4eaf3; font-size: 15px; }
+.desk-modal dt { color: #506581; }
+.desk-modal dd { font-weight: 600; }
+.desk-modal footer { margin-top: 16px; }
+.desk-modal p button { text-decoration: underline; }
+@container (max-width: 900px) {
+  .desk-search { flex-basis: 100%; }
+  .desk-visit { grid-template-columns: minmax(115px,.9fr) minmax(90px,.7fr) minmax(0,1.5fr); }
+  .desk-visit .desk-actions { grid-column: 1/-1; }
+  .desk-priority .vh-queue-panel tbody tr { grid-template-columns: minmax(0,1fr) minmax(0,1fr); }
+}
+@container (max-width: 600px) {
+  .vh-workspace .vh-journal-day { gap: 7px; }
+  .desk-search input::placeholder { font-size: 13px; }
+  .vh-workspace .vh-journal-day label { flex: 1 1 132px; }
+  .vh-workspace .vh-journal-day input[type=date] { width: 100%; min-width: 0; }
+  .vh-workspace .vh-journal-day a { flex: 1 1 auto; }
+  .vh-workspace .crm-counts { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 9px; }
+  .vh-workspace .crm-counts > div { padding: 9px; }
+  .vh-workspace .crm-feeds > section { padding: 14px; }
+  .desk-priority .vh-queue-panel tbody tr { grid-template-columns: minmax(0, 1fr); }
+  .desk-priority .vh-parity-decision-button { width: 100%; }
+  .vh-workspace .vh-journal-appointments > header > div { width: 100%; }
+  .desk-calendar { margin-inline-start: 0; padding-inline: 0; }
+  .vh-workspace .vh-journal-appointments > header { justify-content: space-between; font-size: 14px; }
+  .desk-visit { grid-template-columns: 1fr 1fr; gap: 12px; }
+  .desk-visit > div:nth-child(3) { grid-column: 1/-1; }
+  .desk-actions :is(button,a) { padding-inline: 8px; flex: 1 1 auto; }
+  .vh-queue-modal.desk-modal { padding: 14px 16px 18px; }
+}

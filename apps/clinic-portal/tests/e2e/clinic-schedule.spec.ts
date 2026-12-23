@@ -49,6 +49,12 @@ test('denies the schedule page without an authenticated clinic session', async (
   await uiStep(page, testInfo, 'Проверить запрет доступа к расписанию', async () => {
     await expect(page).toHaveURL(/\/forbidden\?reason=session_required$/);
     await expect(page.getByText('403 Access Denied')).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Требуется вход' })).toBeVisible();
+  });
+
+  await uiStep(page, testInfo, 'Проверить сообщение о запрете доступа к локации', async () => {
+    await page.goto('/forbidden');
+    await expect(page.getByRole('heading', { name: 'Нет доступа к этой локации' })).toBeVisible();
   });
 });
 

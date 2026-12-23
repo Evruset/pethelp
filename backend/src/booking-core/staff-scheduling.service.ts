@@ -5,12 +5,20 @@ import { JwtPayload, Role } from '../auth/auth.types';
 import { DomainErrors, DomainException } from '../common/domain-error';
 import { DatabaseService } from '../database/database.service';
 import { TraceContext } from '../observability/trace-context.context';
-import { assertLinkedPhysicianHasNoOverlaps, assertHoursChangePreservesReservations, lockLocationSchedule, lockPhysicianSchedules } from './schedule-policy';
+import { publicDoctorPolicyVersion } from '../public-catalog/doctor-publication-consent';
+import {
+  assertLinkedPhysicianHasNoOverlaps, assertHoursChangePreservesReservations, lockLocationSchedule,
+  lockPhysicianSchedules, previewStaffSlots, StaffAdjustments, WorkingDay,
+} from './schedule-policy';
 
-export type WorkingDay = { weekday: number; opensAt: string | null; closesAt: string | null; active: boolean };
+export type SchedulePreview = {
+  staffId: string; expectedVersion: number; date: string;
+  draft?: { days?: WorkingDay[]; adjustments: StaffAdjustments };
+};
+
 export type StaffSchedulingCommand =
   | { action: 'LINK'; staffId: string; expectedVersion: number; employeeId: string }
-  | { action: 'SET_HOURS'; staffId: string; expectedVersion: number; days: WorkingDay[] }
+  | { action: 'SET_HOURS'; staffId: string; expectedVersion: number; days?: WorkingDay[]; adjustments?: StaffAdjustments }
   | { action: 'REQUEST'; expectedVersion: number; kind: 'CONFIRM' | 'CHANGE'; days: WorkingDay[] | null }
   | { action: 'RESOLVE'; requestId: string; decision: 'APPROVE' | 'REJECT' };
 
@@ -28,8 +36,24 @@ export class StaffSchedulingService {
     return this.db.withTransaction(async (client) => {
       const { role, ...clinic } = await this.authorize(client, employee, clinicId, locationId, false);
       const viewer = role === Role.CLINIC_ADMIN ? null : employee.sub;
-      const staff = await client.query<Staff & { displayName: string; days: WorkingDay[] }>(`
+      const staff = await client.query<Staff & { displayName: string; specialty: string | null; days: WorkingDay[]; adjustments: StaffAdjustments }>(`
         SELECT s.id AS "staffId", s.display_name AS "displayName", s.employee_id AS "employeeId", s.version,
+               (SELECT sp.name FROM clinical_schema.doctor_identity_links link
+                JOIN catalog_schema.doctors doctor ON doctor.id = link.doctor_id AND doctor.clinic_location_id = link.location_id
+                JOIN catalog_schema.specialties sp ON sp.id = doctor.specialty_id
+                WHERE link.staff_id = s.id AND link.location_id = s.clinic_location_id
+                  AND link.user_id = s.employee_id AND link.active) AS specialty,
+               jsonb_build_object(
+                 'breakTime', CASE WHEN s.break_start IS NOT NULL THEN
+                   jsonb_build_object('start', to_char(s.break_start, 'HH24:MI'), 'end', to_char(s.break_end, 'HH24:MI')) END,
+                 'exceptions', COALESCE((
+                   SELECT jsonb_agg(jsonb_build_object(
+                     'date', e.local_date, 'opensAt', to_char(e.opens_at, 'HH24:MI'),
+                     'closesAt', to_char(e.closes_at, 'HH24:MI'), 'reason', e.reason
+                   ) ORDER BY e.local_date)
+                   FROM clinic_schema.staff_schedule_exceptions e WHERE e.staff_id = s.id AND e.local_date >= $3::date
+                 ), '[]'::jsonb)
+               ) AS adjustments,
                COALESCE((
                  SELECT jsonb_agg(jsonb_build_object(
                    'weekday', h.weekday, 'opensAt', to_char(h.opens_at, 'HH24:MI'),
@@ -41,7 +65,7 @@ export class StaffSchedulingService {
         WHERE s.clinic_location_id = $1 AND s.active AND s.role = 'VETERINARIAN'
           AND ($2::uuid IS NULL OR s.employee_id = $2)
         ORDER BY s.display_name, s.id
-      `, [locationId, viewer]);
+      `, [locationId, viewer, clinic.today]);
       const candidates = viewer ? [] : (await client.query<{ employeeId: string }>(`
         SELECT employee_id AS "employeeId" FROM clinic_schema.employee_location_memberships
         WHERE clinic_location_id = $1 AND role = 'CLINIC_VETERINARIAN' AND active AND revoked_at IS NULL
@@ -58,10 +82,38 @@ export class StaffSchedulingService {
     }, { isolationLevel: 'REPEATABLE READ', readOnly: true });
   }
 
+  async preview(employee: JwtPayload, clinicId: string, locationId: string, input: SchedulePreview) {
+    return this.db.withTransaction(async (client) => {
+      const { role, today } = await this.authorize(client, employee, clinicId, locationId, false);
+      if (role !== Role.CLINIC_ADMIN) throw DomainErrors.clinicScopeMismatch();
+      if (input.date < today) throw DomainErrors.slotUnavailable();
+      const staff = await client.query<{ version: number; publicProfile: boolean }>(`
+        SELECT s.version, EXISTS (
+          SELECT 1 FROM clinic_schema.active_doctor_publication_consents consent
+          WHERE consent.staff_id = s.id AND consent.location_id = s.clinic_location_id AND consent.policy_version = $3
+        ) AS "publicProfile"
+        FROM clinic_schema.clinic_staff s
+        WHERE s.id = $1 AND s.clinic_location_id = $2 AND s.active AND s.role = 'VETERINARIAN'
+      `, [input.staffId, locationId, publicDoctorPolicyVersion() ?? null]);
+      if (!staff.rows[0]) throw DomainErrors.staffNotFound();
+      if (staff.rows[0].version !== input.expectedVersion) throw DomainErrors.staffVersionStale();
+      const services = await client.query<{
+        id: string; displayName: string; durationMinutes: number; priceAmount: string; currency: string;
+      }>(`
+        SELECT id, display_name AS "displayName", duration_minutes AS "durationMinutes",
+               price_amount::text AS "priceAmount", currency
+        FROM clinic_schema.clinic_services
+        WHERE clinic_location_id = $1 AND active ORDER BY display_name, id
+      `, [locationId]);
+      const slots = await previewStaffSlots(client, locationId, input.staffId, input.date, input.draft);
+      return { services: services.rows, slots, publicProfile: staff.rows[0].publicProfile };
+    }, { isolationLevel: 'REPEATABLE READ', readOnly: true });
+  }
+
   async execute(employee: JwtPayload, clinicId: string, locationId: string, key: string, command: StaffSchedulingCommand) {
     return this.db.withTransaction(async (client) => {
       await client.query("SET LOCAL lock_timeout = '50ms'");
-      const { role } = await this.authorize(client, employee, clinicId, locationId, true);
+      const { role, today } = await this.authorize(client, employee, clinicId, locationId, true);
       const requiredRole = command.action === 'REQUEST' ? Role.CLINIC_VETERINARIAN : Role.CLINIC_ADMIN;
       if (role !== requiredRole) throw DomainErrors.clinicScopeMismatch();
 
@@ -91,7 +143,10 @@ export class StaffSchedulingService {
             break;
           case 'SET_HOURS':
             if (staff.employeeId) await this.assertVeterinarian(client, locationId, staff.employeeId);
-            await this.setHours(client, locationId, staffId, command.days);
+            if (command.adjustments?.exceptions.some((entry) => entry.date < today)) {
+              throw new DomainException(400, 'INVALID_REQUEST', 'Exception date is in the past.');
+            }
+            await this.setHours(client, locationId, staffId, command.days, command.adjustments, today);
             break;
           case 'REQUEST':
             requestId = (await client.query<{ id: string }>(`
@@ -119,8 +174,10 @@ export class StaffSchedulingService {
   // This endpoint requires both a matching token role and the exact branch's current role.
   private async authorize(client: PoolClient, employee: JwtPayload, clinicId: string, locationId: string, lock: boolean) {
     if (!employee.clinicIds?.includes(clinicId) || !employee.locationIds?.includes(locationId)) throw DomainErrors.clinicScopeMismatch();
-    const membership = await client.query<{ role: Role; name: string; address: string; timezone: string }>(`
-      SELECT m.role, c.public_name AS name, l.address, c.timezone FROM clinic_schema.employee_location_memberships m
+    const membership = await client.query<{ role: Role; name: string; address: string; timezone: string; today: string }>(`
+      SELECT m.role, c.public_name AS name, l.address, c.timezone,
+             to_char(transaction_timestamp() AT TIME ZONE c.timezone, 'YYYY-MM-DD') AS today
+      FROM clinic_schema.employee_location_memberships m
       JOIN clinic_schema.clinic_locations l ON l.id = m.clinic_location_id AND l.status = 'ACTIVE'
       JOIN clinic_schema.clinics c ON c.id = l.clinic_id AND c.status = 'ACTIVE'
       WHERE m.employee_id = $1 AND c.id = $2 AND l.id = $3 AND m.active AND m.revoked_at IS NULL
@@ -173,9 +230,26 @@ export class StaffSchedulingService {
     return staff.staffId;
   }
 
-  private async setHours(client: PoolClient, locationId: string, staffId: string, days: WorkingDay[]) {
-    await assertHoursChangePreservesReservations(client, locationId, staffId, days);
-    await client.query(`
+  private async setHours(
+    client: PoolClient, locationId: string, staffId: string, days: WorkingDay[] | undefined,
+    adjustments?: StaffAdjustments, today?: string,
+  ) {
+    await assertHoursChangePreservesReservations(client, locationId, staffId, days, adjustments);
+    // Older clients and approved weekly requests must leave both adjustments intact.
+    if (adjustments) {
+      await client.query(`
+        UPDATE clinic_schema.clinic_staff SET break_start = $2, break_end = $3 WHERE id = $1
+      `, [staffId, adjustments.breakTime?.start ?? null, adjustments.breakTime?.end ?? null]);
+      await client.query(`
+        DELETE FROM clinic_schema.staff_schedule_exceptions WHERE staff_id = $1 AND local_date >= $2::date
+      `, [staffId, today]);
+      await client.query(`
+        INSERT INTO clinic_schema.staff_schedule_exceptions (staff_id, local_date, opens_at, closes_at, reason)
+        SELECT $1, date, "opensAt", "closesAt", reason FROM jsonb_to_recordset($2::jsonb)
+          AS entry(date date, "opensAt" time, "closesAt" time, reason text)
+      `, [staffId, JSON.stringify(adjustments.exceptions)]);
+    }
+    if (days) await client.query(`
       INSERT INTO clinic_schema.staff_working_hours (staff_id, weekday, opens_at, closes_at, active)
       SELECT $1, weekday, "opensAt", "closesAt", active FROM jsonb_to_recordset($2::jsonb)
         AS hours(weekday integer, "opensAt" time, "closesAt" time, active boolean)

@@ -8,6 +8,7 @@ export default async function ClinicWorkspaceHomePage({ params }: { params: Prom
   if (!isClinicWorkspaceHomeEnabled()) notFound();
   return <ClinicWorkspaceHome clinicId={clinicId} locationId={locationId} patientsEnabled={isClinicPatientsRegistryEnabled()}
     journal={isClinicAppointmentsRegistryEnabled() ? {
+      pilot: resolveMvpProductScope() === 'PILOT_V1',
       alternativeEnabled: isProductSurfaceEnabled('alternative-time'),
       auditEnabled: resolveMvpProductScope() === 'LEGACY_COMPAT',
     } : undefined} />;

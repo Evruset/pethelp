@@ -330,7 +330,7 @@ async function ready(page: Page) {
 }
 
 const route = (id = appointmentId) => `/clinics/${clinicId}/locations/${locationId}/appointments/${id}`;
-const registry = () => `/clinics/${clinicId}/locations/${locationId}/appointments`;
+const registry = () => `/clinics/${clinicId}/locations/${locationId}/appointments?view=registry`;
 const bff = () => `/api/clinic/${clinicId}/locations/${locationId}/appointments/${appointmentId}`;
 
 function json(response: import('node:http').ServerResponse, status: number, body: unknown) {

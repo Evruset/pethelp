@@ -9,7 +9,7 @@ import {journalDayAt} from '@/lib/journal-day';
 import {QueueDialog} from './QueueDialog';
 import { AlternativeSlotDrawer } from './AlternativeSlotDrawer';
 
-type Props = { clinicId: string; locationId: string; initialQueue: ManualConfirmationQueue; canInspectHold: boolean; canReplayHold: boolean; canProposeAlternative?:boolean; canViewAudit?:boolean; embedded?:boolean; day?:string; timezone?:string; canDecide?:boolean; onAccessLost?:()=>void; onReadback?:()=>void; onBusyChange?:(busy:boolean)=>void; onSelectDay?:(day:string)=>void };
+type Props = { clinicId: string; locationId: string; initialQueue: ManualConfirmationQueue; canInspectHold: boolean; canReplayHold: boolean; canProposeAlternative?:boolean; canViewAudit?:boolean; embedded?:boolean; priority?:boolean; pilot?:boolean; day?:string; timezone?:string; canDecide?:boolean; onAccessLost?:()=>void; onReadback?:()=>void; onBusyChange?:(busy:boolean)=>void; onSelectDay?:(day:string)=>void };
 type RowState = 'idle' | 'confirming' | 'declining' | 'requestingNotes' | 'fenced';
 
 const SLA_CRITICAL_MS = 180000;
@@ -77,7 +77,7 @@ export function isQueuePayload(payload: unknown, clinicId: string, locationId: s
   });
 }
 
-export function ClinicQueueClientV2({ clinicId, locationId, initialQueue, canInspectHold, canReplayHold, canProposeAlternative=true, canViewAudit=true, embedded=false, day, timezone, canDecide=true, onAccessLost, onReadback, onBusyChange, onSelectDay }: Props) {
+export function ClinicQueueClientV2({ clinicId, locationId, initialQueue, canInspectHold, canReplayHold, canProposeAlternative=true, canViewAudit=true, embedded=false, priority=false, pilot=false, day, timezone, canDecide=true, onAccessLost, onReadback, onBusyChange, onSelectDay }: Props) {
   const display=useClinicDisplayContext(),zone=timezone??display?.timezone??'UTC';
   const Root=embedded?'section':'main';
   const mounted=useRef(true);
@@ -381,16 +381,26 @@ export function ClinicQueueClientV2({ clinicId, locationId, initialQueue, canIns
 
   const busy=Boolean(alternativeItem||notesItem||declineItem||auditItem||holdItem||Object.values(rowState).some(value=>value!=='idle'&&value!=='fenced'));
   useEffect(()=>{onBusyChange?.(busy);},[busy,onBusyChange]);
-  const visible=queue.items.map((item,index)=>({item,index})).filter(({item})=>!day||journalDayAt(item.slot.startsAt,zone)===day);
-  const headDay=queue.items[0]?journalDayAt(queue.items[0].slot.startsAt,zone):null;
   const serverNowMs = now + offsetMs;
-  const firstSlaMs = queue.items.length > 0 ? timestampMs(queue.items[0].confirmationSlaExpiresAt) : null;
-  const firstActionableIndex = firstSlaMs !== null && firstSlaMs > serverNowMs ? 0 : -1;
+  // The server only counts earlier unexpired requests for FIFO. Keep the branch order
+  // before selecting the visible day. Pilot deadlines use the confirmation SLA alone.
+  const pending = queue.items.map((item, index) => ({item, index})).filter(({item}) =>
+    !priority || (Date.parse(item.confirmationSlaExpiresAt) > serverNowMs &&
+      (pilot || Date.parse(item.holdExpiresAt) > serverNowMs)));
+  const first = pending[0];
+  const headDay = first ? journalDayAt(first.item.slot.startsAt, zone) : null;
+  const firstActionableIndex = first && Date.parse(first.item.confirmationSlaExpiresAt) > serverNowMs ? first.index : -1;
+  const visible = pending.filter(({item}) => !day || journalDayAt(item.slot.startsAt, zone) === day);
 
   if(accessLost)return <p role="alert">Доступ к заявкам утрачен. Защищённые данные скрыты.</p>;
   return (
-    <Root className={embedded?"vh-journal-requests":"min-h-screen px-4 py-6 sm:px-8 lg:px-12"}>
+    <Root data-pending={priority ? visible.length > 0 : undefined} className={embedded?"vh-journal-requests":"min-h-screen px-4 py-6 sm:px-8 lg:px-12"}>
       <section className="mx-auto max-w-7xl">
+        {priority ? (visible.length > 0 || !online) && <div className="desk-requests-header">
+          <span className="desk-badge">{visible.length} на согласовании</span>
+          {!online && <span role="alert">Нет соединения. Данные на {tm(new Date(lastSyncedAt).toISOString(), zone)}</span>}
+          <button type="button" onClick={() => void refresh(false)}>Обновить</button>
+        </div> : <>
         <header className="vh-parity-queue-header flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
           <div>
 
@@ -408,26 +418,28 @@ export function ClinicQueueClientV2({ clinicId, locationId, initialQueue, canIns
         <div className="mt-4 rounded-xl border border-blue-200 bg-blue-50 px-4 py-3 text-sm text-blue-900">
           {embedded?`Показано на этот день: ${visible.length}. Загружено по филиалу: ${queue.items.length}.`:`Заявок ожидают решения: ${queue.items.length}.`} После подтверждения приём появится в записях и расписании.
         </div>
+        </>}
         {embedded&&queue.items.length===50?<p role="status">Загружены первые 50 заявок филиала. Список за день может быть неполным.</p>:null}
-        {embedded&&headDay&&headDay!==day?<p className="vh-journal-note">Сначала обработайте первую заявку филиала за {headDay}. <button type="button" disabled={busy} onClick={()=>onSelectDay?.(headDay)}>Открыть этот день</button></p>:null}
+        {embedded&&headDay&&headDay!==day&&(!priority||visible.length>0)?<p className="vh-journal-note">Сначала обработайте первую заявку филиала за {headDay}. <button type="button" disabled={busy} onClick={()=>onSelectDay?.(headDay)}>Открыть этот день</button></p>:null}
         {notice ? <div className="mt-4 rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-700" role="status">{notice}</div> : null}
 
-        <div className="vh-queue-panel mt-4 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+        {(!priority || visible.length > 0) && <div className="vh-queue-panel mt-4">
           {visible.length === 0 ? (embedded?<p className="p-5">{queue.items.length===50?"Среди загруженных заявок нет заявок на этот день. Полнота списка не подтверждена.":"Нет ожидающих заявок на выбранный день."}</p>:<Empty />) : (
-            <div className="overflow-x-auto">
-              <table className="vh-product-table vh-parity-queue-table min-w-full table-fixed border-collapse text-left" aria-label="Заявки в очереди">
-                <thead className="bg-slate-50 text-xs font-semibold uppercase tracking-wide text-slate-500">
-                  <tr>
-                    <th className="w-16 px-4 py-3">№</th><th className="w-40 px-4 py-3">Поступила</th><th className="w-48 px-4 py-3">Питомец</th><th className="w-52 px-4 py-3">Услуга</th><th className="w-44 px-4 py-3">Визит · {timezoneLabel(zone)}</th><th className="w-44 px-4 py-3">Срок ответа</th><th className="w-56 px-4 py-3">Действия</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {visible.map(({item, index}) => <QueueRow notice={notice} timezone={zone} key={item.holdId} item={item} position={index + 1} serverNowMs={serverNowMs} state={rowState[item.holdId] ?? 'idle'} canAct={canDecide && online && firstActionableIndex === index} onConfirm={canDecide?confirm:undefined} onDecline={canDecide?setDeclineItem:undefined} onAlternative={item.subjectKind!=='GUEST'&&canDecide&&canProposeAlternative?setAlternativeItem:undefined} onNotes={canDecide?setNotesItem:undefined} onAudit={canViewAudit?openAudit:undefined} onHold={canInspectHold ? setHoldItem : undefined} />)}
-                </tbody>
-              </table>
-            </div>
+            <table className="block text-left" role="table" aria-label="Заявки в очереди">
+              <thead className="sr-only">
+                <tr>
+                  <th scope="col">Визит · {timezoneLabel(zone)}</th>
+                  <th scope="col">Заявка</th>
+                  <th scope="col">Срок ответа</th>
+                  <th scope="col">Действия</th>
+                </tr>
+              </thead>
+              <tbody className="grid gap-3" role="rowgroup">
+                {visible.map(({item, index}) => <QueueRow compact={priority} notice={notice} timezone={zone} key={item.holdId} item={item} position={index + 1} serverNowMs={serverNowMs} state={rowState[item.holdId] ?? 'idle'} canAct={canDecide && online && firstActionableIndex === index} onConfirm={canDecide?confirm:undefined} onDecline={canDecide?setDeclineItem:undefined} onAlternative={item.subjectKind!=='GUEST'&&canDecide&&canProposeAlternative?setAlternativeItem:undefined} onNotes={canDecide?setNotesItem:undefined} onAudit={canViewAudit?openAudit:undefined} onHold={canInspectHold ? setHoldItem : undefined} />)}
+              </tbody>
+            </table>
           )}
-        </div>
+        </div>}
       </section>
       <AlternativeSlotDrawer timezone={zone} serverNow={new Date(serverNowMs).toISOString()} onAccessLost={onAccessLost} locationId={locationId} item={alternativeItem} onClose={() => setAlternativeItem(null)} onProposed={async (succeeded=true) => { setNotice(succeeded?'Альтернативное время отправлено владельцу.':'Заявка изменилась. Очередь обновлена.'); await refresh(true, true); }} />
       <RequestNotesDrawer item={notesItem} submitting={notesItem ? rowState[notesItem.holdId] === 'requestingNotes' : false} onClose={() => setNotesItem(null)} onSubmit={requestNotes} />
@@ -442,7 +454,7 @@ function Empty() {
   return <div className="px-6 py-10 text-center"><p className="text-lg font-semibold text-slate-900">Нет заявок, ожидающих подтверждения</p><p className="mt-2 text-sm text-slate-600">Новые заявки появятся здесь в порядке поступления.</p></div>;
 }
 
-function QueueRow({ notice,timezone='UTC',item, position, serverNowMs, state, canAct, onConfirm, onDecline, onAlternative, onNotes, onAudit, onHold }: { notice:string|null;timezone?:string;item: ManualConfirmationQueueItem; position: number; serverNowMs: number; state: RowState; canAct: boolean; onConfirm?: (item: ManualConfirmationQueueItem) => void; onDecline?: (item: ManualConfirmationQueueItem) => void; onAlternative?: (item: ManualConfirmationQueueItem) => void; onNotes?: (item: ManualConfirmationQueueItem) => void; onAudit?: (item: ManualConfirmationQueueItem) => void; onHold?: (item: ManualConfirmationQueueItem) => void }) {
+function QueueRow({ compact,notice,timezone='UTC',item, position, serverNowMs, state, canAct, onConfirm, onDecline, onAlternative, onNotes, onAudit, onHold }: { compact:boolean;notice:string|null;timezone?:string;item: ManualConfirmationQueueItem; position: number; serverNowMs: number; state: RowState; canAct: boolean; onConfirm?: (item: ManualConfirmationQueueItem) => void; onDecline?: (item: ManualConfirmationQueueItem) => void; onAlternative?: (item: ManualConfirmationQueueItem) => void; onNotes?: (item: ManualConfirmationQueueItem) => void; onAudit?: (item: ManualConfirmationQueueItem) => void; onHold?: (item: ManualConfirmationQueueItem) => void }) {
   const [opened,setOpened]=useState(false);const dialog=useRef<HTMLDialogElement>(null);const decisionTrigger=useRef<HTMLButtonElement>(null);
   const closeRequest=()=>{dialog.current?.close();setOpened(false);decisionTrigger.current?.focus();};
   useEffect(()=>{if(opened&&dialog.current&&!dialog.current.open){dialog.current.showModal();dialog.current.querySelector('h2')?.focus();}},[opened]);
@@ -457,6 +469,8 @@ function QueueRow({ notice,timezone='UTC',item, position, serverNowMs, state, ca
     ? 'Срок ответа истёк'
     : critical
       ? `Ответьте в ближайшее время · ${clock(remainingMs!)}`
+      : compact && remainingMs !== null && remainingMs >= 3_600_000
+        ? `Ответить до ${dt(item.confirmationSlaExpiresAt, timezone)}`
       : normal
         ? `Осталось на ответ · ${clock(remainingMs!)}`
         : notApplicable
@@ -475,14 +489,19 @@ function QueueRow({ notice,timezone='UTC',item, position, serverNowMs, state, ca
         : 'Подтвердить';
   const disabled = blocked || state !== 'idle';
   return (
-    <tr className={`border-t border-slate-200 ${breached ? 'bg-red-50 text-red-950' : critical ? 'bg-red-50/70 text-slate-950' : 'bg-white text-slate-900'}`}>
-      <td data-label="Очередь" className="px-4 py-4 align-top text-sm font-semibold">{position}</td>
-      <td data-label="Поступила" className="px-4 py-4 align-top text-sm text-slate-700">{dt(item.manualConfirmPendingAt,timezone)}</td>
-      <td data-label="Питомец" className="px-4 py-4 align-top"><p className="text-sm font-semibold">{item.pet.name}</p><p className="mt-1 text-xs text-slate-600">{species(item.pet.species)}</p></td>
-      <td data-label="Услуга" className="px-4 py-4 align-top text-sm text-slate-700"><p>{serviceDisplay(item.service?.displayName ?? 'Услуга не указана').name}</p>{item.latestAudit ? <p className="mt-2 text-sm text-slate-600">Последнее: {auditAction(item.latestAudit.action)} · {dt(item.latestAudit.occurredAt,timezone)}</p> : null}</td>
-      <td data-label="Визит" className="px-4 py-4 align-top"><time dateTime={item.slot.startsAt} className="block text-sm font-medium text-slate-800">{dt(item.slot.startsAt,timezone)}</time><p className="mt-1 text-xs text-slate-600">{tm(item.slot.startsAt,timezone)}-{tm(item.slot.endsAt,timezone)}</p></td>
-      <td data-label="Срок ответа" className="px-4 py-4 align-top"><span className={`inline-flex rounded-full px-2.5 py-1 text-sm font-semibold ${(critical || breached) ? 'bg-red-100 text-red-800' : 'bg-slate-100 text-slate-700'}`} aria-live={critical || breached ? 'polite' : undefined}>{slaLabel}</span>{(critical || breached) ? <p className="mt-2 text-xs font-medium text-red-800">{breached ? 'Срок ответа истёк. Обновите очередь, чтобы проверить статус.' : 'Внимание: срок подтверждения истекает.'}</p> : !canAct ? <p className="mt-2 text-xs text-slate-600">Сначала обработайте более раннюю заявку.</p> : null}</td>
-      <td data-label="Действия" className="px-4 py-4 align-top"><button ref={decisionTrigger} type="button" className="vh-parity-decision-button" onClick={()=>setOpened(true)}>Решить заявку →</button>{opened?<dialog ref={dialog} className="vh-parity-request" aria-labelledby={`request-title-${item.holdId}`} onCancel={event=>{event.preventDefault();if(state==='idle'||state==='fenced')closeRequest();}}><header><h2 id={`request-title-${item.holdId}`} tabIndex={-1}>Заявка · {item.pet.name}</h2><button type="button" disabled={state!=='idle'&&state!=='fenced'} onClick={closeRequest} className="shrink-0" aria-label="К списку заявок">К списку</button></header><p className="vh-parity-request-sub">Выбранное время ещё не подтверждено. Заявки обрабатываются по порядку поступления.</p><p>Срок ответа: {slaLabel}</p>{notice?<p role="status">{notice}</p>:null}<div className="vh-parity-request-grid"><section><p className="vh-parity-request-status">Ожидает решения клиники</p><h3>{dt(item.slot.startsAt,timezone)} · {timezoneLabel(timezone)}</h3><p>{serviceDisplay(item.service?.displayName??'Услуга не указана').name}</p><dl><dt>Питомец</dt><dd>{item.pet.name} · {species(item.pet.species)}</dd>{item.subjectKind==='GUEST'?<><dt>Гостевая заявка</dt><dd>{item.guestContact?.displayName??'Имя не указано'}{item.guestContact?.phone?` · ${item.guestContact.phone}`:''}<span className="block text-xs text-slate-600">Телефон не подтверждён</span></dd></>:null}<dt>Поступила</dt><dd>{dt(item.manualConfirmPendingAt,timezone)}</dd></dl><div className="vh-queue-actions">{onConfirm?<button type="button" disabled={blocked || state !== 'idle'} onClick={() => onConfirm(item)} className="w-full rounded-lg bg-blue-700 px-3 py-2 text-sm font-semibold text-white hover:bg-blue-800 disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-600">{actionLabel}</button>:null}{onAlternative?<button type="button" disabled={blocked || state !== 'idle'} onClick={() => {setOpened(false);onAlternative(item);}} className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400">Другое время</button>:null}{onNotes?<button type="button" disabled={blocked || state !== 'idle'} onClick={() => {setOpened(false);onNotes(item);}} className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400">Уточнения</button>:null}{onDecline?<button type="button" disabled={blocked || state !== 'idle'} onClick={() => {setOpened(false);onDecline(item);}} className="w-full rounded-lg border border-red-200 bg-white px-3 py-2 text-sm font-semibold text-red-700 hover:bg-red-50 disabled:cursor-not-allowed disabled:border-slate-200 disabled:bg-slate-100 disabled:text-slate-400">Отклонить</button>:null}{onHold ? <button type="button" onClick={() => {closeRequest();onHold(item);}} className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-100">Состояние удержания</button> : null}{onAudit?<button type="button" onClick={() => {setOpened(false);onAudit(item);}} className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-100">История</button>:null}</div></section><aside><strong>Решение регистратора</strong><p>{slaLabel}</p><p>Подтверждение фиксирует запись на сервере. Предложение другого времени требует решения владельца.</p>{!canAct?<p>Сначала обработайте более раннюю заявку или обновите очередь.</p>:null}</aside></div></dialog>:null}</td>
+    <tr role="row" data-critical={compact && critical || undefined} className={`vh-queue-card ${breached ? 'bg-red-50 text-red-950' : critical ? 'bg-red-50/70 text-slate-950' : 'bg-white text-slate-900'}`}>
+      <td role="cell">
+        <time dateTime={item.slot.startsAt} className="block text-sm font-semibold text-slate-800">{compact ? `${tm(item.slot.startsAt, timezone)}–${tm(item.slot.endsAt, timezone)}` : dt(item.slot.startsAt, timezone)}</time>
+        {!compact && <p className="mt-1 text-xs text-slate-600">{tm(item.slot.startsAt, timezone)}–{tm(item.slot.endsAt, timezone)}</p>}
+      </td>
+      <td role="cell">
+        <p className="text-sm font-semibold">{item.pet.name} <span className="text-xs font-normal text-slate-600">· {species(item.pet.species)}</span></p>
+        <p className="text-sm text-slate-700">{serviceDisplay(item.service?.displayName ?? 'Услуга не указана').name}</p>
+        {!compact && <p className="mt-1 text-xs text-slate-600">№ {position} · Поступила <time dateTime={item.manualConfirmPendingAt}>{dt(item.manualConfirmPendingAt, timezone)}</time></p>}
+        {!compact && item.latestAudit ? <p className="mt-1 text-xs text-slate-600">Последнее: {auditAction(item.latestAudit.action)} · {dt(item.latestAudit.occurredAt, timezone)}</p> : null}
+      </td>
+      <td role="cell"><span className={`inline-flex rounded-full px-2.5 py-1 text-sm font-semibold ${(critical || breached) ? 'bg-red-100 text-red-800' : 'bg-slate-100 text-slate-700'}`} aria-live={critical || breached ? 'polite' : undefined}>{slaLabel}</span>{(critical || breached) ? <p className="mt-2 text-xs font-medium text-red-800">{breached ? 'Срок ответа истёк. Обновите очередь, чтобы проверить статус.' : 'Внимание: срок подтверждения истекает.'}</p> : !canAct ? <p className="mt-2 text-xs text-slate-600">Сначала обработайте более раннюю заявку.</p> : null}</td>
+      <td role="cell" className="vh-queue-card-actions"><button ref={decisionTrigger} type="button" className="vh-parity-decision-button" onClick={()=>setOpened(true)}>Решить заявку →</button>{opened?<dialog ref={dialog} className="vh-parity-request" aria-labelledby={`request-title-${item.holdId}`} onCancel={event=>{event.preventDefault();if(state==='idle'||state==='fenced')closeRequest();}}><header><h2 id={`request-title-${item.holdId}`} tabIndex={-1}>Заявка · {item.pet.name}</h2><button type="button" disabled={state!=='idle'&&state!=='fenced'} onClick={closeRequest} className="shrink-0" aria-label="К списку заявок">К списку</button></header><p className="vh-parity-request-sub">Выбранное время ещё не подтверждено. Заявки обрабатываются по порядку поступления.</p><p>Срок ответа: {slaLabel}</p>{notice?<p role="status">{notice}</p>:null}<div className="vh-parity-request-grid"><section><p className="vh-parity-request-status">Ожидает решения клиники</p><h3>{dt(item.slot.startsAt,timezone)} · {timezoneLabel(timezone)}</h3><p>{serviceDisplay(item.service?.displayName??'Услуга не указана').name}</p><dl><dt>Питомец</dt><dd>{item.pet.name} · {species(item.pet.species)}</dd>{item.subjectKind==='GUEST'?<><dt>Гостевая заявка</dt><dd>{item.guestContact?.displayName??'Имя не указано'}{item.guestContact?.phone?` · ${item.guestContact.phone}`:''}<span className="block text-xs text-slate-600">Телефон не подтверждён</span></dd></>:null}<dt>Поступила</dt><dd>{dt(item.manualConfirmPendingAt,timezone)}</dd></dl><div className="vh-queue-actions">{onConfirm?<button type="button" disabled={blocked || state !== 'idle'} onClick={() => onConfirm(item)} className="w-full rounded-lg bg-blue-700 px-3 py-2 text-sm font-semibold text-white hover:bg-blue-800 disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-600">{actionLabel}</button>:null}{onAlternative?<button type="button" disabled={blocked || state !== 'idle'} onClick={() => {setOpened(false);onAlternative(item);}} className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400">Другое время</button>:null}{onNotes?<button type="button" disabled={blocked || state !== 'idle'} onClick={() => {setOpened(false);onNotes(item);}} className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400">Уточнения</button>:null}{onDecline?<button type="button" disabled={blocked || state !== 'idle'} onClick={() => {setOpened(false);onDecline(item);}} className="w-full rounded-lg border border-red-200 bg-white px-3 py-2 text-sm font-semibold text-red-700 hover:bg-red-50 disabled:cursor-not-allowed disabled:border-slate-200 disabled:bg-slate-100 disabled:text-slate-400">Отклонить</button>:null}{onHold ? <button type="button" onClick={() => {closeRequest();onHold(item);}} className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-100">Состояние удержания</button> : null}{onAudit?<button type="button" onClick={() => {setOpened(false);onAudit(item);}} className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-100">История</button>:null}</div></section><aside><strong>Решение регистратора</strong><p>{slaLabel}</p><p>Подтверждение фиксирует запись на сервере. Предложение другого времени требует решения владельца.</p>{!canAct?<p>Сначала обработайте более раннюю заявку или обновите очередь.</p>:null}</aside></div></dialog>:null}</td>
     </tr>
   );
 }

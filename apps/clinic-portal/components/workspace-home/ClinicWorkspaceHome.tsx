@@ -13,7 +13,7 @@ import {
   type WorkspaceSection,
 } from '@/lib/api/clinic-workspace-home';
 
-type JournalOptions = {alternativeEnabled:boolean; auditEnabled:boolean};
+type JournalOptions = {pilot:boolean; alternativeEnabled:boolean; auditEnabled:boolean};
 type ViewState = 'idle' | 'loading' | 'ready' | 'session-missing' | 'session-error' | 'forbidden' | 'technical';
 
 export function workspaceActionHref(basePath: string, action: WorkspaceAction): string {
@@ -143,16 +143,17 @@ function WorkspaceContent({ journal, snapshot, clinicId, locationId,patientsEnab
     </header>
     <p className="sr-only" role="status" aria-live="polite">{refreshing ? 'Обновляем рабочее пространство.' : ''}</p>
     {stale && <div className="vh-workspace-banner" role="status"><strong>Данные могут быть устаревшими.</strong><span> Последнее успешное обновление: {lastUpdated}.</span><button type="button" onClick={() => onRefresh(true)} disabled={refreshing}>Повторить обновление</button></div>}
-    {operationalEmpty && <p className="vh-workspace-empty" role="status">Нет срочных задач {operational.length === 2 ? 'в очереди и приёмах' : operational[0].kind === 'QUEUE' ? 'в очереди' : 'в приёмах'}.</p>}
+    {!journal && operationalEmpty && <p className="vh-workspace-empty" role="status">Нет срочных задач {operational.length === 2 ? 'в очереди и приёмах' : operational[0].kind === 'QUEUE' ? 'в очереди' : 'в приёмах'}.</p>}
     {veterinarianOnly && <p className="vh-workspace-empty" role="status">Персональная сводка врача пока не подключена.</p>}
     {visible.length === 0 && <p className="vh-workspace-empty" role="status">Нет доступных сводок для этой учётной записи.</p>}
     {journal || (operational.length > 0 && <div className="crm-hero"><div>
       <small>Рабочий стол</small><h2>Заявки и приёмы филиала</h2>
       <p>Сначала проверьте входящие заявки, затем расписание приёмов.</p>
     </div></div>)}
-    {journal && <h2 className="text-xl font-bold">Сегодня</h2>}
-    <WorkspaceQuickActions clinicId={clinicId} locationId={locationId} patientsEnabled={patientsEnabled}/>
-    <div className="vh-workspace-grid">{[...summaries, ...unconfigured].map((section) => <WorkspaceCard key={section.kind} section={section} basePath={basePath} zone={zone} zoneLabel={zoneLabel} />)}</div>
+    {!journal && <>
+      <WorkspaceQuickActions clinicId={clinicId} locationId={locationId} patientsEnabled={patientsEnabled}/>
+      <div className="vh-workspace-grid">{[...summaries, ...unconfigured].map((section) => <WorkspaceCard key={section.kind} section={section} basePath={basePath} zone={zone} zoneLabel={zoneLabel} />)}</div>
+    </>}
 
   </main>;
 }

@@ -10,6 +10,7 @@ const evidenceBase=process.env.DESIGN_SYSTEM_EVIDENCE_DIR??'../../docs/product/e
 const captures:unknown[]=[];
 async function capture(page:import('@playwright/test').Page,id:string){const axe=await new AxeBuilder({page}).withTags(['wcag2a','wcag2aa','wcag21aa','wcag22aa']).analyze();const violations=axe.violations.filter(v=>v.impact==='serious'||v.impact==='critical').map(v=>v.id);const overflow=await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth);await page.screenshot({path:`${evidenceBase}/${id}.png`});captures.push({id,source:'TEST_INJECTED_BUILT_UI',violations,overflow});expect(violations).toEqual([]);expect(overflow).toBe(false);}
 const at='2026-10-13T22:30:00.000Z',base=`/clinics/${clinicId}/locations/${locationId}`;
+let detailReads = 0;
 let server:Server,mode='ready',confirmed=false,declined=false,commands=0,readDenied=false,sessionDenied=false,homeRequests=0,readOnlyRole=false;
 const json=(r:ServerResponse,status:number,value:unknown)=>{r.writeHead(status,{'Content-Type':'application/json'});r.end(JSON.stringify(value));};
 const appointment=(id:string,statusCode='SCHEDULED')=>({appointmentId:id,aggregateVersion:1,statusCode,slot:{startsAt:'2026-10-14T09:00:00Z',endsAt:'2026-10-14T09:30:00Z'},pet:{id:petId,name:id===holdId?'Барни':'Луна',speciesLabel:'Кошка'},service:{displayName:'Консультация'}});
@@ -19,9 +20,22 @@ function metadata(){return {clinicId,locationId,serverNow:at,generatedAt:at,fres
 test.describe.configure({mode:'serial'});
 test.use({timezoneId:'America/New_York'});
 test.beforeAll(async()=>{server=createServer(async(req,res)=>{const u=new URL(req.url!,'http://127.0.0.1:3212');
- if(u.pathname==='/v1/auth/session')return json(res,200,{subjectId:'journal-user',roles:readOnlyRole?['CLINIC_VETERINARIAN']:['CLINIC_RECEPTIONIST'],effectiveCapabilities:sessionDenied?[]:['booking.queue.read','appointment.registry.read','schedule.read'],clinicScopes:sessionDenied?[]:[{clinicId,locationId}]});
+ if(u.pathname==='/v1/auth/session')return json(res,200,{subjectId:'journal-user',roles:readOnlyRole?['CLINIC_VETERINARIAN']:['CLINIC_RECEPTIONIST'],effectiveCapabilities:sessionDenied?[]:['booking.queue.read','appointment.registry.read','schedule.read',...(mode==='desk-patients'||mode==='desk-guest'?['patient.admin.read']:[])],clinicScopes:sessionDenied?[]:[{clinicId,locationId}]});
  if(u.pathname.endsWith('/workspace-home')){homeRequests++;return json(res,mode==='missing-shell'&&homeRequests===2?503:200,mode==='missing-shell'&&homeRequests===2?{}:metadata());}
  if(u.pathname.endsWith('/booking-queue'))return json(res,readDenied?403:200,readDenied?{code:'LOCATION_SCOPE_DENIED'}:queue());
+ if(u.pathname.endsWith(`/appointments/${cancelledId}`)){
+   detailReads++;
+   const guest=mode==='desk-guest';
+   return readDenied ? json(res,403,{}) : json(res,200,{
+     clinicId,locationId,serverNow:at,availableActions:[],
+     appointment:{appointmentId:cancelledId,aggregateVersion:1,statusCode:'CANCELLED',createdAt:at},
+     schedule:{...appointment(cancelledId).slot,timezone:'Europe/Moscow',sourceLabel:'Вручную'},
+     owner:guest ? null : {displayName:'Нина',phone:'+79991112233'},
+     ...(guest ? {subjectKind:'GUEST',guestContact:{displayName:'Гость',phone:'+79991112233',phoneVerified:false}} : {}),
+     pet:{id:guest ? null : petId,displayName:'Луна',speciesLabel:'Кошка',breed:'Сибирская'},
+     service:{displayName:'Консультация'},veterinarian:{displayName:'Анна Петрова'},resource:null,
+   });
+ }
  if(u.pathname.endsWith('/appointments')){if(mode==='error')return json(res,503,{code:'BACKEND_UNAVAILABLE'});return json(res,200,{clinicId,locationId,serverNow:at,nextCursor:null,items:mode==='empty'?[]:u.searchParams.get('bucket')==='history'?[appointment(cancelledId,'CANCELLED')]:confirmed?[appointment(holdId)]:[]});}
  if(u.pathname.endsWith('/confirm')||u.pathname.endsWith('/decline')){commands++;expect(req.headers['if-match']).toBe('4');expect(req.headers['idempotency-key']).toMatch(/^[a-f0-9-]{36}$/);if(mode==='conflict')return json(res,409,{code:'HOLD_VERSION_CONFLICT'});if(mode==='command-denied')return json(res,403,{code:'LOCATION_SCOPE_DENIED'});confirmed=u.pathname.endsWith('/confirm');declined=!confirmed;return json(res,200,{status:confirmed?'CONFIRMED':'DECLINED'});}
  return json(res,404,{code:'NOT_FOUND'});
@@ -52,7 +66,7 @@ test('720CSS reflow keeps below-fold decision keyboard reachable inside native m
 
 test('search stays within loaded day records and makes no additional read or mutation',async({page})=>{confirmed=true;await page.goto(`${base}/appointments`);await expect(page.getByRole('heading',{name:'Журнал записи',exact:true})).toBeVisible();await expect(page.locator('.vh-journal-list')).toContainText('Барни');const search=page.getByRole('searchbox',{name:'Поиск в загруженных записях'});await search.fill('нет такого пациента');await expect(page.locator('.vh-journal-list li')).toHaveCount(0);await expect(page.getByRole('status').filter({hasText:'Поиск ограничен выбранным днём'})).toContainText('Найдено: 0');await search.fill('Консультация');await expect(page.locator('.vh-journal-list')).toContainText('Барни');expect(commands).toBe(0);});
 
-test('reception workspace shows scoped daily feeds and clears both on access loss', async ({page}) => {
+async function workspace(page:import('@playwright/test').Page) {
   await page.route('**/api/clinic/*/locations/*/workspace-home', route => route.fulfill({json:{
     ...metadata(),
     sections: metadata().sections.map(section => {
@@ -66,14 +80,29 @@ test('reception workspace shows scoped daily feeds and clears both on access los
       return section;
     }),
   }}));
-  await page.setViewportSize({width:1440,height:900});
   await page.goto(base);
+  await expect(page.locator('.desk-requests-header')).toBeVisible();
+}
+
+test('reception workspace shows scoped daily feeds and clears both on access loss', async ({page}) => {
+  await page.setViewportSize({width:1440,height:900});
+  await workspace(page);
   const requests=page.locator('.vh-journal-requests');
   await expect(requests).toContainText('Барни');
   await expect(page.locator('.vh-journal-list')).toContainText('Луна');
   await expect(page.locator('.crm-counts strong')).toHaveText(['0','0','0','1']);
-  expect(await requests.evaluate(el=>el.getBoundingClientRect().left >=
-    document.querySelector('.vh-journal-appointments')!.getBoundingClientRect().right)).toBe(true);
+  await expect(page.getByRole('heading',{name:'Заявки на выбранный день'})).toHaveCount(0);
+  await expect(requests.locator('tbody tr')).toHaveCSS('border-inline-start-width','5px');
+  expect(await requests.evaluate(el => {
+    const box = el.getBoundingClientRect();
+    const controls = document.querySelector('.vh-journal-day')!.getBoundingClientRect();
+    const counts = document.querySelector('.crm-counts')!.getBoundingClientRect();
+    const visits = document.querySelector('.vh-journal-appointments')!.getBoundingClientRect();
+    return counts.bottom <= visits.top && visits.top <= controls.top &&
+      controls.bottom <= box.top && box.bottom <= visits.bottom;
+  })).toBe(true);
+  await expect(requests).not.toContainText('Загружено по филиалу');
+  await expect(page.getByRole('button',{name:'Профиль клиента'})).toHaveCount(0);
   await capture(page,'workspace-1440');
   await page.getByRole('button',{name:'Свернуть меню'}).click();
   await expect(page.getByRole('button',{name:'Развернуть меню'})).toBeVisible();
@@ -83,4 +112,141 @@ test('reception workspace shows scoped daily feeds and clears both on access los
   await requests.getByRole('button',{name:'Обновить',exact:true}).click();
   await expect(page.locator('.vh-workspace-feedback[role=alert]')).toContainText('Нет доступа');
   await expect(page.locator('.vh-workspace')).toHaveCount(0);
+});
+
+test('workspace keeps only live approvals, respecting the first pending request across days', async ({page}) => {
+  const expired = {...pending(petId), confirmationSlaExpiresAt:'2026-10-13T22:29:59Z',
+    pet:{id:petId, name:'Истекла', species:'cat'}};
+  const firstOtherDay = {...pending(cancelledId,'2026-10-15T09:00:00Z'),
+    holdExpiresAt:'2026-10-15T08:55:00Z',confirmationSlaExpiresAt:'2026-10-15T08:55:00Z'};
+  let earlier = true;
+  await page.route('**/api/clinic/*/locations/*/booking-queue', route => route.fulfill({
+    json:{...queue(),items:earlier ? [expired,firstOtherDay,pending()] : [expired,pending()]},
+  }));
+  await workspace(page);
+  const requests = page.locator('.vh-journal-requests');
+  await expect(requests).not.toContainText('Истекла');
+  await expect(requests.locator('tbody tr')).toHaveCount(1);
+  await expect(requests).toContainText('1 на согласовании');
+  const decision = requests.getByRole('button',{name:/Решить заявку/});
+  await decision.click();
+  await expect(page.getByRole('button',{name:'Ожидает очередь'})).toBeDisabled();
+  await page.keyboard.press('Escape');
+  await requests.getByRole('button',{name:'Открыть этот день'}).click();
+  await expect(requests).toContainText('Ответить до 15.10, 11:55');
+  await page.getByRole('button',{name:'Сегодня',exact:true}).click();
+  await expect(requests).toContainText('Осталось на ответ');
+  earlier = false;
+  await requests.getByRole('button',{name:'Обновить',exact:true}).click();
+  await expect(requests.getByRole('button',{name:'Открыть этот день'})).toHaveCount(0);
+  await decision.click();
+  await expect(page.getByRole('button',{name:'Подтвердить',exact:true})).toBeEnabled();
+  await page.keyboard.press('Escape');
+  expect(commands).toBe(0);
+});
+
+test('workspace searches doctor, local start and calendar day without hiding pending approvals', async ({page}) => {
+  let pages = 0;
+  await page.route('**/api/clinic/*/locations/*/appointments?*', route => {
+    pages++;
+    const items = new URL(route.request().url()).searchParams.get('bucket') === 'history' ? [] : [
+      {...appointment(holdId), veterinarian:{displayName:'Семён Петров'}},
+      {...appointment(cancelledId),veterinarian:{displayName:'Вера Иванова'},
+        slot:{startsAt:'2026-10-15T06:30:00Z',endsAt:'2026-10-15T07:00:00Z'}},
+    ];
+    return route.fulfill({json:{clinicId,locationId,serverNow:at,nextCursor:null,items}});
+  });
+  await workspace(page);
+  const list = page.locator('.vh-journal-list');
+  const search = page.getByRole('searchbox');
+  await expect(list).toContainText('Семён Петров');
+  const reads = pages;
+  await search.fill('Семен 12:00');
+  await expect(list).toContainText('Барни');
+  await search.fill('09:00');
+  await expect(list.locator('li')).toHaveCount(0);
+  await expect(page.locator('.desk-priority')).toContainText('Барни');
+  expect(pages).toBe(reads);
+  await search.fill('15.10.2026 Иванова 9:30');
+  await expect(page.locator('.vh-journal-day input[type=date]')).toHaveValue('2026-10-15');
+  await expect(list).toContainText('Луна');
+  await expect(page.locator('.desk-priority')).not.toContainText('Барни');
+  await search.fill('2026-10-14');
+  await expect(list).toContainText('Барни');
+  expect(commands).toBe(0);
+});
+
+test('workspace opens a scoped visit and limited customer preview, full card in a separate tab',async ({page})=>{
+  test.skip(process.env.VETHELP_CLINIC_PATIENTS_REGISTRY!=='true','Requires patient registry');
+  mode='desk-patients';
+  detailReads=0;
+  await workspace(page);
+  const home=page.url();
+  const row=page.locator('.desk-visit');
+  const open=row.getByRole('button',{name:'Открыть запись'});
+  const client=row.getByRole('button',{name:'Профиль клиента'});
+  await expect(client).toBeVisible();
+  expect(detailReads).toBe(0);
+  const response = page.waitForResponse(r => r.url().endsWith(`/appointments/${cancelledId}?view=preview`));
+  await open.click();
+  const data = await (await response).json();
+  expect(data.client).toEqual({ownerName:'Нина', phoneLast4:'2233', breed:'Сибирская'});
+  expect(JSON.stringify(data)).not.toContain('+79991112233');
+  const popup=page.getByRole('dialog');
+  await expect(popup.getByRole('heading',{name:'Карточка записи'})).toBeFocused();
+  await expect(popup).toContainText('Анна Петрова');
+  await expect(popup).toContainText('12:00–12:30');
+  await popup.getByRole('button',{name:'Профиль клиента'}).click();
+  await expect(popup).toContainText('Нина');
+  await expect(popup).not.toContainText('+79991112233');
+  await expect(popup).not.toContainText('Анна Петрова');
+  expect(detailReads).toBe(1);
+  const full=popup.getByRole('link',{name:/Открыть полную карточку/});
+  await expect(full).toHaveAttribute('rel','noopener noreferrer');
+  const [card]=await Promise.all([page.waitForEvent('popup'),full.click()]);
+  await expect(card).toHaveURL(`${base}/patients/${petId}`);
+  await card.close();
+  await expect(page).toHaveURL(home);
+  await page.keyboard.press('Escape');
+  await expect(open).toBeFocused();
+  await client.click();
+  await expect(popup).toContainText('Сибирская');
+  await page.setViewportSize({width:390,height:844});
+  await capture(page,'workspace-client-390');
+  await popup.getByRole('button',{name:'Закрыть'}).click();
+  await expect(client).toBeFocused();
+  readDenied=true;
+  await open.click();
+  await expect(page.locator('.vh-workspace-feedback[role=alert]')).toContainText('Нет доступа');
+  await expect(page.locator('.vh-workspace')).toHaveCount(0);
+  expect(commands).toBe(0);
+});
+
+test('workspace follows the configured confirmation deadline when the original hold has expired', async ({page}) => {
+  const first = {...pending(cancelledId), holdExpiresAt:'2026-10-13T22:29:00Z',
+    pet:{id:petId,name:'Снежок',species:'cat'}};
+  await page.route('**/api/clinic/*/locations/*/booking-queue',route=>route.fulfill({
+    json:{...queue(),items:[first,pending()]},
+  }));
+  await workspace(page);
+  const requests = page.locator('.vh-journal-requests');
+  const pilot = process.env.MVP_SCOPE_PROFILE === 'PILOT_V1';
+  await expect(requests.locator('tbody tr')).toHaveCount(pilot ? 2 : 1);
+  await requests.getByRole('button',{name:/Решить заявку/}).first().click();
+  await expect(page.getByRole('heading',{name:pilot ? 'Заявка · Снежок' : 'Заявка · Барни'})).toBeVisible();
+  await expect(page.getByRole('button',{name:'Подтвердить',exact:true})).toBeEnabled();
+  expect(commands).toBe(0);
+});
+
+test('workspace preview omits owner and guest contacts without a readable patient',async ({page})=>{
+  for (const state of ['ready','desk-guest']) {
+    mode=state;
+    const response = await page.request.get(`/api/clinic/${clinicId}/locations/${locationId}/appointments/${cancelledId}?view=preview`);
+    expect(response.status()).toBe(200);
+    expect(response.headers()['cache-control']).toContain('no-store');
+    const preview=await response.json();
+    expect(preview.client).toBeNull();
+    expect(preview.pet.id).toBe(state==='desk-guest' ? null : petId);
+    expect(JSON.stringify(preview)).not.toMatch(/79991112233|2233|Нина|Гость|Сибирская|guestContact|ownerName|phoneLast4/);
+  }
 });

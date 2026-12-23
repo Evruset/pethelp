@@ -21,19 +21,27 @@ async function forward(request: Request, { params }: Context): Promise<NextRespo
 
   const upstreamHeaders = new Headers({ Authorization: `Bearer ${session.token}`, Accept: 'application/json' });
   let requestBody: string | undefined;
+  let preview = false;
   if (request.method === 'POST') {
     const payload = await request.json().catch(() => null) as { action?: unknown } | null;
     const key = request.headers.get('Idempotency-Key');
-    if (!key || !UUID.test(key) || typeof payload?.action !== 'string') return invalid();
+    if (typeof payload?.action !== 'string') return invalid();
+    preview = payload.action === 'PREVIEW';
     if (payload.action === 'REQUEST') {
       if (!isPhysician) return denied();
     } else {
-      if (!adminActions.has(payload.action)) return invalid();
+      if (!preview && !adminActions.has(payload.action)) return invalid();
       if (!isAdmin) return denied();
     }
-    upstreamHeaders.set('Idempotency-Key', key);
+    if (preview) {
+      const { action, ...input } = payload;
+      requestBody = JSON.stringify(input);
+    } else {
+      if (!key || !UUID.test(key)) return invalid();
+      upstreamHeaders.set('Idempotency-Key', key);
+      requestBody = JSON.stringify(payload);
+    }
     upstreamHeaders.set('Content-Type', 'application/json');
-    requestBody = JSON.stringify(payload);
   }
 
   const suppliedCorrelation = request.headers.get('X-Correlation-ID');
@@ -42,7 +50,7 @@ async function forward(request: Request, { params }: Context): Promise<NextRespo
   const responseHeaders = { ...headers, 'X-Correlation-ID': correlationId };
 
   try {
-    const url = new URL(`/v1/clinic/${clinicId}/locations/${locationId}/staff-scheduling`, process.env.VETHELP_API_BASE_URL);
+    const url = new URL(`/v1/clinic/${clinicId}/locations/${locationId}/staff-scheduling${preview ? '/preview' : ''}`, process.env.VETHELP_API_BASE_URL);
     const upstream = await fetch(url, { method: request.method, headers: upstreamHeaders, body: requestBody, cache: 'no-store' });
     if (upstream.status === 204) return new NextResponse(null, { status: 204, headers: responseHeaders });
     return NextResponse.json(await upstream.json(), { status: upstream.status, headers: responseHeaders });

@@ -81,11 +81,23 @@ describe('Clinic appointments registry HTTP authority and cursor matrix', () => 
   });
 
   it('returns safe upcoming and history projections for receptionist and admin', async () => {
+    const staff = await database.query<{id: string}>(`
+      INSERT INTO clinic_schema.clinic_staff (clinic_location_id, code, display_name)
+      VALUES ($1, 'VET', 'Анна Петрова') RETURNING id
+    `, [IDS.location]);
+    await database.query(`
+      UPDATE clinic_schema.appointment_slots SET staff_id=$1
+      WHERE id IN ('62000000-0000-4000-8000-000000000050', '62000000-0000-4000-8000-000000000052')
+    `, [staff.rows[0].id]);
     const upcoming = await registry(allowed(), { bucket: 'upcoming' });
     const history = await registry(allowed(Role.CLINIC_ADMIN), { bucket: 'history' });
     expect(upcoming.status).toBe(200);
     expect(upcoming.body.items.map((item: { statusCode: string }) => item.statusCode)).toEqual(['SCHEDULED', 'SCHEDULED', 'SCHEDULED', 'SCHEDULED']);
     expect(history.status).toBe(200);
+    for (const page of [upcoming, history]) {
+      expect(page.body.items).toContainEqual(expect.objectContaining({ veterinarian: { displayName: 'Анна Петрова' } }));
+      expect(page.body.items).toContainEqual(expect.objectContaining({ veterinarian: null }));
+    }
     expect(new Set(history.body.items.map((item: { statusCode: string }) => item.statusCode))).toEqual(new Set(['SCHEDULED', 'COMPLETED', 'NO_SHOW', 'CANCELLED']));
     expect(upcoming.body).toMatchObject({ clinicId: IDS.clinic, locationId: IDS.location, nextCursor: null });
     expect(Date.parse(upcoming.body.serverNow)).not.toBeNaN();

@@ -8,6 +8,7 @@ export type ClinicAppointment = {
   slot: { startsAt: string; endsAt: string };
   pet: { id: string|null; name: string; speciesLabel: string };
   service: { displayName: string } | null;
+  veterinarian?: { displayName: string } | null;
 };
 
 export type ClinicAppointmentsSnapshot = {
@@ -168,6 +169,8 @@ export function parseClinicAppointmentsSnapshot(
       throw new ClinicAppointmentsResponseError('malformed');
     }
     const appointmentId = String(value.appointmentId);
+    const veterinarian = display(value.veterinarian ?? null);
+    if (veterinarian === undefined) throw new ClinicAppointmentsResponseError('malformed');
     if (ids.has(appointmentId)) throw new ClinicAppointmentsResponseError('malformed');
     ids.add(appointmentId);
     return {
@@ -178,6 +181,7 @@ export function parseClinicAppointmentsSnapshot(
       ...(value.subjectKind==='GUEST'?{subjectKind:'GUEST' as const}:{}),
       pet: { id:value.pet.id===null?null:String(value.pet.id), name: value.pet.name, speciesLabel: value.pet.speciesLabel },
       service: value.service === null ? null : { displayName: value.service.displayName as string },
+      veterinarian,
     };
   });
 

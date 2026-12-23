@@ -6,7 +6,8 @@ import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { Roles } from '../auth/roles.decorator';
 import { RolesGuard } from '../auth/roles.guard';
 import { SWAGGER_BEARER_AUTH } from '../openapi/openapi';
-import { StaffSchedulingCommand, StaffSchedulingService, WorkingDay } from './staff-scheduling.service';
+import { StaffAdjustments, WorkingDay } from './schedule-policy';
+import { SchedulePreview, StaffSchedulingCommand, StaffSchedulingService } from './staff-scheduling.service';
 
 function invalid(): never {
   throw new BadRequestException({ code: 'INVALID_REQUEST', message: 'Invalid staff scheduling command.' });
@@ -21,9 +22,55 @@ function fields(body: object, allowed: string[]): void {
   if (Object.keys(body).some((key) => !allowed.includes(key))) invalid();
 }
 
+const time = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
+
+function object(value: unknown, allowed: string[]): Record<string, unknown> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) invalid();
+  fields(value, allowed);
+  return value as Record<string, unknown>;
+}
+
+function dateKey(value: unknown): string {
+  if (typeof value !== 'string' || !/^[1-9]\d{3}-\d{2}-\d{2}$/.test(value)) invalid();
+  const date = new Date(value + 'T00:00:00Z');
+  if (!Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== value) invalid();
+  return value;
+}
+
+function interval(start: unknown, end: unknown) {
+  if (typeof start !== 'string' || typeof end !== 'string' || !time.test(start) || !time.test(end) || start >= end) invalid();
+  return { start, end };
+}
+
+function adjustments(value: unknown): StaffAdjustments {
+  const input = object(value, ['breakTime', 'exceptions']);
+  const pause = input.breakTime === null ? null : object(input.breakTime, ['start', 'end']);
+  if (!Array.isArray(input.exceptions)) invalid();
+  const dates = new Set<string>();
+  const exceptions = input.exceptions.map((item: unknown) => {
+    const row = object(item, ['date', 'opensAt', 'closesAt', 'reason']);
+    const date = dateKey(row.date);
+    if (dates.has(date) || typeof row.reason !== 'string' || row.reason.length > 100 || row.reason.includes('\0')) invalid();
+    dates.add(date);
+    const hours = row.opensAt === null && row.closesAt === null ? null : interval(row.opensAt, row.closesAt);
+    return { date, opensAt: hours?.start ?? null, closesAt: hours?.end ?? null, reason: row.reason.trim() };
+  });
+  return { breakTime: pause && interval(pause.start, pause.end), exceptions: exceptions.sort((a, b) => a.date.localeCompare(b.date)) };
+}
+
+function preview(body: unknown): SchedulePreview {
+  const { staffId, expectedVersion, date, draft } = object(body, ['staffId', 'expectedVersion', 'date', 'draft']);
+  if (typeof expectedVersion !== 'number' || !Number.isSafeInteger(expectedVersion) || expectedVersion < 1) invalid();
+  const input: SchedulePreview = { staffId: uuid(staffId), expectedVersion, date: dateKey(date) };
+  if (draft !== undefined) {
+    const proposal = object(draft, ['days', 'adjustments']);
+    input.draft = { days: proposal.days === undefined ? undefined : week(proposal.days), adjustments: adjustments(proposal.adjustments) };
+  }
+  return input;
+}
+
 function week(value: unknown): WorkingDay[] {
   if (!Array.isArray(value) || value.length !== 7) invalid();
-  const time = /^(?:[01]\d|2[0-3]):[0-5]\d$/;
   const days = value.map((item: unknown) => {
     if (!item || typeof item !== 'object' || Array.isArray(item)) invalid();
     fields(item, ['weekday', 'opensAt', 'closesAt', 'active']);
@@ -51,8 +98,10 @@ function command(body: unknown): StaffSchedulingCommand {
       fields(body, ['action', 'staffId', 'expectedVersion', 'employeeId']);
       return { action, staffId: uuid(staffId), expectedVersion, employeeId: uuid(employeeId) };
     case 'SET_HOURS':
-      fields(body, ['action', 'staffId', 'expectedVersion', 'days']);
-      return { action, staffId: uuid(staffId), expectedVersion, days: week(days) };
+      fields(body, ['action', 'staffId', 'expectedVersion', 'days', 'adjustments']);
+      if (days === undefined && !('adjustments' in body)) invalid();
+      return { action, staffId: uuid(staffId), expectedVersion, days: days === undefined ? undefined : week(days),
+        ...('adjustments' in body ? { adjustments: adjustments(body.adjustments) } : {}) };
     case 'REQUEST':
       fields(body, ['action', 'expectedVersion', 'kind', 'days']);
       if (kind === 'CONFIRM' && days == null) return { action, expectedVersion, kind, days: null };
@@ -62,6 +111,18 @@ function command(body: unknown): StaffSchedulingCommand {
       invalid();
   }
 }
+
+const adjustmentsSchema = {
+  type: 'object', additionalProperties: false, required: ['breakTime', 'exceptions'],
+  description: 'Local clinic time. Omit to preserve existing rules. Explicit null break and empty exceptions clear them.',
+  properties: {
+    breakTime: { type: 'object', nullable: true, required: ['start', 'end'],
+      properties: { start: { type: 'string' }, end: { type: 'string' } } },
+    exceptions: { type: 'array', items: { type: 'object', required: ['date', 'opensAt', 'closesAt', 'reason'],
+      properties: { date: { type: 'string', format: 'date' }, reason: { type: 'string', maxLength: 100 },
+        opensAt: { type: 'string', nullable: true }, closesAt: { type: 'string', nullable: true } } } },
+  },
+};
 
 @ApiTags('Clinic schedule')
 @ApiBearerAuth(SWAGGER_BEARER_AUTH)
@@ -73,7 +134,7 @@ export class StaffSchedulingController {
 
   @Get()
   @ApiOperation({ summary: 'Read the branch physician schedules as administrator or only your own as veterinarian' })
-  @ApiOkResponse({ description: 'Clinic and timezone, branch role, visible staff with weekly hours, candidate accounts and requests.' })
+  @ApiOkResponse({ description: 'Clinic, timezone and local date, branch role, visible staff with weekly hours, recurring break and date exceptions, candidate accounts and requests.' })
   @ApiForbiddenResponse({ description: 'An active administrator or veterinarian membership in the location is required.' })
   read(
     @CurrentUser() employee: JwtPayload,
@@ -81,6 +142,30 @@ export class StaffSchedulingController {
     @Param('locationId', ParseUUIDPipe) locationId: string,
   ) {
     return this.service.read(employee, clinicId, locationId);
+  }
+
+  @Post('preview')
+  @Roles(Role.CLINIC_ADMIN)
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Compare saved and proposed availability for one specialist on a local date without publishing slots' })
+  @ApiBody({ schema: { type: 'object', required: ['staffId', 'date', 'expectedVersion'], properties: {
+    staffId: { type: 'string', format: 'uuid' }, date: { type: 'string', format: 'date' },
+    expectedVersion: { type: 'integer', minimum: 1 },
+    draft: { type: 'object', required: ['adjustments'], properties: {
+      days: { type: 'array', minItems: 7, maxItems: 7, items: { type: 'object', description: 'As in SET_HOURS.' } },
+      adjustments: adjustmentsSchema,
+    } },
+  } } })
+  @ApiOkResponse({ description: 'Active services and available branch slots with published and draft flags. publicProfile indicates doctor publication consent.' })
+  @ApiForbiddenResponse({ description: 'Only current branch administrators can preview availability.' })
+  @ApiConflictResponse({ description: 'Stale staff version.' })
+  preview(
+    @CurrentUser() employee: JwtPayload,
+    @Param('clinicId', ParseUUIDPipe) clinicId: string,
+    @Param('locationId', ParseUUIDPipe) locationId: string,
+    @Body() body: unknown,
+  ) {
+    return this.service.preview(employee, clinicId, locationId, preview(body));
   }
 
   @Post()
@@ -92,11 +177,12 @@ export class StaffSchedulingController {
     employeeId: { type: 'string', format: 'uuid', description: 'Required for LINK.' },
     expectedVersion: { type: 'integer', minimum: 1, description: 'Current staff version for LINK, SET_HOURS or REQUEST.' },
     kind: { type: 'string', enum: ['CONFIRM', 'CHANGE'], description: 'Required for REQUEST.' },
-    days: { type: 'array', minItems: 7, maxItems: 7, description: 'Required for SET_HOURS and CHANGE, Sunday is 0. Times are local HH:mm.',
+    days: { type: 'array', minItems: 7, maxItems: 7, description: 'Required for CHANGE. In SET_HOURS omit only with adjustments to preserve the current week. Sunday is 0, local HH:mm.',
       items: { type: 'object', required: ['weekday', 'active'], properties: {
         weekday: { type: 'integer', minimum: 0, maximum: 6 }, active: { type: 'boolean' },
         opensAt: { type: 'string', nullable: true }, closesAt: { type: 'string', nullable: true },
       } } },
+    adjustments: adjustmentsSchema,
     requestId: { type: 'string', format: 'uuid', description: 'Required for RESOLVE.' },
     decision: { type: 'string', enum: ['APPROVE', 'REJECT'], description: 'Required for RESOLVE.' },
   } } })

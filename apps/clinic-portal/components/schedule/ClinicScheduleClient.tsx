@@ -995,7 +995,7 @@ export function ClinicScheduleClient({ clinicId, locationId, initialSchedule, in
             <p className="mt-2 text-sm text-slate-600">Просматривайте приёмы, свободное время и загрузку врачей. Занятые окна защищены от изменения.</p>
           </div>
           <div className="flex flex-wrap gap-2">
-            {canAdministerSchedule ? <Link href={`/clinics/${clinicId}/locations/${locationId}/staff-scheduling`} className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-blue-700 hover:bg-slate-50">Расписание врачей</Link> : null}
+            {canAdministerSchedule ? <Link href={`/clinics/${clinicId}/locations/${locationId}/staff-scheduling`} className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-blue-700 hover:bg-slate-50">Свободные даты</Link> : null}
             <button type="button" onClick={() => void exportJson()} disabled={loadingPeriod || readFailed} className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50">JSON</button>
             <button type="button" onClick={() => void exportCsv()} disabled={loadingPeriod || readFailed} className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50">CSV</button>
             <button type="button" onClick={() => void refresh()} className="rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50">Обновить</button>

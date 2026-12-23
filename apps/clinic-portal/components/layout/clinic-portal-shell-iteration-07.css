@@ -183,3 +183,15 @@
     padding-inline: 0;
   }
 }
+
+@media (max-width: 767px) {
+  .vh-crm-shell.vh-v50-clinic-shell .vh-clinic-bottom-nav {
+    grid-auto-columns: minmax(max-content, 1fr);
+    gap: 2px;
+  }
+
+  .vh-crm-shell .vh-clinic-bottom-nav-item .vh-v50-nav-label {
+    min-width: 40px;
+    white-space: nowrap;
+  }
+}

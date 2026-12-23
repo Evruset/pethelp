@@ -9099,6 +9099,18 @@
                                 "type": "string"
                               }
                             }
+                          },
+                          "veterinarian": {
+                            "type": "object",
+                            "nullable": true,
+                            "required": [
+                              "displayName"
+                            ],
+                            "properties": {
+                              "displayName": {
+                                "type": "string"
+                              }
+                            }
                           }
                         }
                       }

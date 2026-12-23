@@ -1,5 +1,7 @@
 import { NextResponse } from 'next/server';
-import { isClinicAppointmentsRegistryEnabled } from '@/app/design-system/feature-flags';
+import { isClinicAppointmentsRegistryEnabled, isClinicPatientsRegistryEnabled } from '@/app/design-system/feature-flags';
+import { parseClinicAppointmentDetail } from '@/lib/api/clinic-appointments';
+import { appointmentPreview } from '@/lib/api/clinic-appointment-preview';
 import { canAccessClinicLocation, getClinicSession } from '@/lib/auth/clinic-session';
 import { getEffectiveSession, hasCapability, hasClinicScope } from '@/lib/auth/effective-session';
 
@@ -12,7 +14,7 @@ function backendBaseUrl(): string {
   return value.replace(/\/$/, '');
 }
 
-export async function GET(_request: Request, context: RouteContext): Promise<NextResponse> {
+export async function GET(request: Request, context: RouteContext): Promise<NextResponse> {
   if (!isClinicAppointmentsRegistryEnabled()) return NextResponse.json({ code: 'NOT_FOUND' }, { status: 404 });
   const { clinicId, locationId, appointmentId } = await context.params;
   const session = await getClinicSession();
@@ -39,6 +41,11 @@ export async function GET(_request: Request, context: RouteContext): Promise<Nex
     const payload = await response.json().catch(() => null);
     if (payload === null) {
       return NextResponse.json({ code: 'BACKEND_UNAVAILABLE' }, { status: 502, headers: { 'Cache-Control': 'no-store' } });
+    }
+    if (new URL(request.url).searchParams.get('view') === 'preview') {
+      const detail = parseClinicAppointmentDetail(payload, {clinicId, locationId, appointmentId});
+      const patientAccess = isClinicPatientsRegistryEnabled() && hasCapability(effective, 'patient.admin.read');
+      return NextResponse.json(appointmentPreview(detail, patientAccess), {headers: {'Cache-Control': 'private, no-store'}});
     }
     return NextResponse.json(payload, { status: response.status, headers: { 'Cache-Control': 'no-store' } });
   } catch {

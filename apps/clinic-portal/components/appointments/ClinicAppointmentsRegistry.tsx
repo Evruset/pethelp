@@ -29,12 +29,17 @@ function formatDate(value: string,timeZone='UTC'): string {
   }).format(new Date(value))+' · '+timezoneLabel(timeZone);
 }
 
-export function AppointmentCard({ item, clinicId, locationId, journalDay, patientsEnabled=false, timezone }: { item: ClinicAppointment; clinicId: string; locationId: string; journalDay?:string; patientsEnabled?:boolean; timezone?:string }) {
-  const effective=useEffectiveSession();
-  const display=useClinicDisplayContext();const zone=timezone??display?.timezone??'UTC';const status = STATUS[item.statusCode] ?? {
+export function appointmentStatus(code: string) {
+  return STATUS[code] ?? {
     label: 'Статус уточняется',
     className: 'border-violet-200 bg-violet-50 text-violet-800',
   };
+}
+
+export function AppointmentCard({ item, clinicId, locationId, journalDay, patientsEnabled=false, timezone }: { item: ClinicAppointment; clinicId: string; locationId: string; journalDay?:string; patientsEnabled?:boolean; timezone?:string }) {
+  const effective=useEffectiveSession();
+  const display=useClinicDisplayContext();const zone=timezone??display?.timezone??'UTC';
+  const status = appointmentStatus(item.statusCode);
   return (
     <li className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
       <article aria-labelledby={`appointment-${item.appointmentId}`}>

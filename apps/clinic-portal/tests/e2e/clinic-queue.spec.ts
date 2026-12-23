@@ -136,10 +136,16 @@ test('blocks clinic location URL tampering before backend queue fetch', async ({
 
 test('renders backend FIFO order and SLA risk state from serverNow', async ({ page, context, baseURL }, testInfo) => {
   await addClinicSession(context, baseURL);
+  await page.setViewportSize({ width: 1280, height: 720 });
 
   await uiStep(page, testInfo, 'Открыть очередь подтверждений', () => page.goto(`/clinics/${clinicId}/locations/${locationId}/queue`));
 
   await uiStep(page, testInfo, 'Проверить FIFO и SLA-риск', async () => {
+    const cards = page.getByRole('table', { name: 'Заявки в очереди' }).getByRole('row').filter({ has: page.getByRole('cell') });
+    await expect(cards).toHaveCount(3);
+    for (const card of await cards.all()) {
+      await expect(card).toBeInViewport({ ratio: 0.99 });
+    }
     await expect(rowFor(page, 'Барс')).toContainText('1');
     await expect(rowFor(page, 'Шарик')).toContainText('2');
     await expect(rowFor(page, 'Марта')).toContainText('3');
@@ -403,10 +409,11 @@ test('keeps the visit, SLA and all queue actions inside the mobile viewport', as
   await page.setViewportSize({ width: 375, height: 812 });
   await page.goto(`/clinics/${clinicId}/locations/${locationId}/queue`);
   const table = page.getByRole('table', { name: /Заявки в очереди/ });
-  await expect(table.getByRole('columnheader')).toHaveCount(7);
+  await expect(table.getByRole('columnheader')).toHaveCount(4);
   const row = rowFor(page, 'Барс');
-  await expect(row.getByRole('cell')).toHaveCount(7);
-  await expect(row.getByRole('time')).toBeVisible();
+  const cells = row.getByRole('cell');
+  await expect(cells).toHaveCount(4);
+  await expect(cells.first().getByRole('time')).toBeVisible();
   await expect(row).toContainText('Ответьте в ближайшее время');
   await expect((await queueAction(page, 'Барс')).getByRole('button', { name: 'Подтвердить' })).toBeEnabled();
   await expect((await queueAction(page, 'Шарик')).getByRole('button', { name: 'Ожидает очередь' })).toBeDisabled();

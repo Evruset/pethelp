@@ -60,6 +60,7 @@ export class ClinicAppointmentsRegistryController {
         slot: { type: 'object', required: ['startsAt', 'endsAt'], properties: { startsAt: { type: 'string', format: 'date-time' }, endsAt: { type: 'string', format: 'date-time' } } },
         pet: { type: 'object', required: ['id', 'name', 'speciesLabel'], properties: { id: { type: 'string', format: 'uuid' }, name: { type: 'string' }, speciesLabel: { type: 'string' } } },
         service: { type: 'object', nullable: true, required: ['displayName'], properties: { displayName: { type: 'string' } } },
+        veterinarian: { type: 'object', nullable: true, required: ['displayName'], properties: { displayName: { type: 'string' } } },
       } } },
     },
   } })

@@ -34,6 +34,7 @@ type RegistryRow = {
   pet_name: string;
   pet_species: string;
   service_name: string | null;
+  veterinarian_name: string | null;
 };
 
 type DetailRow = {
@@ -69,6 +70,7 @@ export type AppointmentRegistryItem = {
   slot: { startsAt: string; endsAt: string };
   pet: { id: string|null; name: string; speciesLabel: string };
   service: { displayName: string } | null;
+  veterinarian: { displayName: string } | null;
 };
 
 export type AppointmentRegistryResult = {
@@ -237,12 +239,14 @@ export class ClinicAppointmentsRegistryService {
              s.starts_at AS slot_starts_at, s.starts_at::text AS slot_starts_cursor,
              s.ends_at AS slot_ends_at,
              p.id AS pet_id,COALESCE(p.name,guest.pet_name,'Питомец гостя') AS pet_name,COALESCE(p.species,guest.pet_species,'UNKNOWN') AS pet_species,a.subject_kind,
-             cs.display_name AS service_name
+             cs.display_name AS service_name, staff.display_name AS veterinarian_name
       FROM booking_schema.appointments a
       JOIN clinic_schema.appointment_slots s ON s.id = a.slot_id
       LEFT JOIN pet_schema.pets p ON p.id=a.pet_id
           LEFT JOIN booking_schema.guest_booking_contexts guest ON guest.id=a.guest_context_id
       LEFT JOIN clinic_schema.clinic_services cs ON cs.id = s.service_id
+      LEFT JOIN clinic_schema.clinic_staff staff
+        ON staff.id = s.staff_id AND staff.clinic_location_id = s.clinic_location_id
       WHERE a.clinic_location_id = $1::uuid
         AND s.clinic_location_id = $1::uuid
         AND a.created_at <= $2::timestamptz
@@ -295,6 +299,7 @@ export class ClinicAppointmentsRegistryService {
       slot: { startsAt: row.slot_starts_at.toISOString(), endsAt: row.slot_ends_at.toISOString() },
       pet: { id: row.pet_id, name: row.pet_name, speciesLabel: SPECIES_LABELS[row.pet_species.toUpperCase()] ?? 'Другой вид' },
       service: row.service_name ? { displayName: row.service_name } : null,
+      veterinarian: row.veterinarian_name ? { displayName: row.veterinarian_name } : null,
     };
   }
 
