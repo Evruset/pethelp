@@ -1,6 +1,6 @@
 ---
 name: adaptive-orchestrator
-description: Budget-aware software delivery orchestrator that automatically selects the smallest safe workflow. Reuses current-state and known test harnesses, prefers targeted discovery, and escalates to repo map, RAG, agents, MCP, stronger models, and validation quorum only when evidence requires it. Use for implementation, bug fixing, refactoring, architecture, tests, migrations, UI work, and code review. Do not use for a simple factual question that requires no repository work.
+description: Budget-aware software delivery orchestrator that automatically selects the smallest safe workflow. Reuses current-state and known test harnesses, prefers targeted discovery, and escalates to repo map, RAG, agents, MCP, stronger models, and independent validation only when evidence requires it. Use for implementation, bug fixing, refactoring, architecture, tests, migrations, UI work, and code review. Do not use for a simple factual question that requires no repository work.
 ---
 
 # Budget-Aware Adaptive Orchestrator
@@ -96,7 +96,10 @@ A task is a continuation when one or more of the following are true:
 
 ## 4. Classify, budget, and decide whether to delegate
 
-Classify complexity C0-C3 and risk R0-R3 using `references/routing.md`.
+Classify complexity C0-C3 and risk R0-R3 using the unified contract in
+`references/routing.md`. Keep agent role, model, and reasoning effort as
+separate routing fields. Require a current runtime model inventory; configured
+model names alone do not prove availability.
 
 Load `.codex/policies/context-budgets.toml` and select `small`, `standard`, or `complex`.
 
@@ -107,7 +110,7 @@ Rules:
 - C2: use planner only when multiple modules or dependencies are real.
 - C3/R3: use `architect_sol` before implementation only when boundaries or invariants are genuinely ambiguous.
 - Never start with maximum agents or strongest models.
-- Never use Sol for routine discovery, test execution, or established endpoint migrations.
+- Keep focused discovery and checks in the current root when that covers the task. Route justified specialists using the shared model policy.
 
 At 80% of any soft budget:
 
@@ -240,7 +243,6 @@ Do not:
 - reread completed families;
 - run repo map and RAG when targeted inspection is sufficient;
 - use subagents by default;
-- use Sol;
 - perform a second endpoint;
 - create a new route;
 - change POST, mutation, DTO, migration, or public contract without explicit scope;
@@ -249,7 +251,7 @@ Do not:
 Default for this fast path:
 
 - complexity: C1;
-- root model: Terra low;
+- root model and effort: use the active client settings and [shared routing policy](references/routing.md);
 - subagents: none;
 - MCP: none;
 - validation: Tier A;
@@ -305,7 +307,7 @@ Use `architect_sol` only for:
 - cross-system invariants;
 - unresolved architectural conflict.
 
-Default routing:
+Default sparse routing:
 
 - deterministic one-file edit: root or `implementer_luna`;
 - normal bounded implementation: root or `implementer_terra`;
@@ -315,6 +317,12 @@ Default routing:
 - difficult high-risk implementation: `complex_implementer_sol` only when justified;
 - current external documentation: `docs_researcher_terra` with MCP;
 - browser reproduction: `browser_debugger_terra` with Playwright.
+
+Resolve the model and reasoning effort with [the routing policy](references/routing.md)
+and the current client inventory. Use the configured profile for a custom role.
+Report the model and effort confirmed by the client for the current root. A
+skill cannot switch the running root by instruction. Use the documented fallback
+only if the runtime supports it and the required validation remains available.
 
 Parallelize only independent work.
 
@@ -535,7 +543,7 @@ Do not invoke both unless they validate genuinely different high-value risks.
 
 ### Tier C — high risk
 
-Use multi-validator quorum only for:
+Use one independent reviewer by default for:
 
 - authorization architecture changes;
 - new authority models;
@@ -545,12 +553,18 @@ Use multi-validator quorum only for:
 - sensitive data exposure;
 - cross-system contracts.
 
-Sol is invoked only for:
+Use `security_reviewer_sol` for authorization, sensitive-data, or trust-boundary
+risk; otherwise use `reviewer_sol`. Add a second validator only for:
 
 - a confirmed security concern;
 - conflicting validator verdicts;
 - a veto-level issue;
 - unresolved architectural ambiguity.
+
+If a mandatory veto-domain reviewer is unavailable, preserve deterministic
+evidence and return `BLOCKED_VALIDATION`; never substitute the implementer or
+downgrade safety. `references/validation.md` is normative for verdict
+normalization and independence.
 
 Validators review the diff and Evidence Map.
 
@@ -607,7 +621,7 @@ For a narrow Stage 3 endpoint slice:
 
 All of the following:
 
-- Terra low;
+- the selected route stays within the active model and reasoning budget;
 - no subagents or MCP;
 - implementation completed in one turn;
 - 8 or fewer files inspected before implementation;

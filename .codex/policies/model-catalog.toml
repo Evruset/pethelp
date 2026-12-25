@@ -1,0 +1,19 @@
+# Candidate capabilities observed in the Codex client on 2026-12-18.
+# Resolve availability against the current client inventory. Cost ranks are
+# routing tiers. Astra is reserved for C3/R3 specialists.
+[models."gpt-6-luna"]
+reasoning = ["low", "medium", "high", "xhigh", "max"]
+cost_rank = 1
+
+[models."gpt-6.1-terra"]
+reasoning = ["low", "medium", "high", "xhigh", "max", "ultra"]
+cost_rank = 2
+
+[models."gpt-6.2-sol"]
+reasoning = ["low", "medium", "high", "xhigh", "max", "ultra"]
+cost_rank = 3
+
+[models."gpt-6.3-astra"]
+reasoning = ["low", "medium", "high", "xhigh", "max", "ultra", "persistent"]
+cost_rank = 4
+reserved_for = ["C3", "R3"]
