@@ -923,22 +923,21 @@ html {
   .vh-queue-card { grid-template-columns: minmax(0, 1fr); }
 }
 .vh-parity-decision-button{border:1px solid #dce7f8;border-radius:8px;color:#174fae;background:#fff;padding:8px 12px;font-weight:600;white-space:nowrap}
-.vh-parity-request{width:min(960px,94vw);max-height:90dvh;overflow:auto;border:1px solid #edf0f4;border-radius:16px;padding:24px;color:#19263d;background:#f6f8fb}
+.vh-parity-request{position:fixed;inset:0;margin:auto;width:min(680px,calc(100vw - 24px));max-height:calc(100dvh - 24px);overflow:auto;border:1px solid #edf0f4;border-radius:16px;padding:24px;color:#19263d;background:#f6f8fb}
 .vh-parity-request::backdrop{background:rgba(25,38,61,.32)}
 .vh-parity-request>header{display:flex;align-items:center;justify-content:space-between;gap:16px}
 .vh-parity-request h2{font-size:24px;font-weight:700}.vh-parity-request h3{font-size:22px;font-weight:700;margin:16px 0}
 .vh-parity-request-sub{color:#52657d;margin:8px 0 20px}
-.vh-parity-request-grid{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(240px,.8fr);gap:24px}
-.vh-parity-request-grid>section,.vh-parity-request-grid>aside{background:#fff;border:1px solid #edf0f4;border-radius:12px;padding:20px;min-width:0}
-.vh-parity-request-status{color:#52657d;font-size:14px;background:#f3f6fb;padding:8px;border-radius:8px;display:inline-block}
+.vh-parity-request-details{background:#fff;border:1px solid #edf0f4;border-radius:12px;padding:20px;min-width:0}
 .vh-parity-request dt{font-size:13px;color:#52657d;margin-top:16px}.vh-parity-request dd{margin:4px 0;font-weight:600}
-.vh-parity-request aside p{font-size:14px;color:#52657d;margin-top:16px}
+.vh-parity-request dd{overflow-wrap:anywhere}
+.vh-request-doctor{display:grid;gap:6px;margin-top:16px;font-weight:600}
+.vh-request-doctor select{min-width:0;width:100%;border:1px solid #b8cde8;border-radius:8px;background:#fff;padding:10px;color:#19263d}
 .vh-parity-request .vh-queue-actions{margin-top:24px;display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .vh-parity-request .vh-queue-actions>button:first-child{grid-column:1/-1;background:#2467E8;color:#fff}
-@media(max-width:600px){.vh-parity-request{width:100vw;max-height:100dvh;height:100dvh;margin:0;border-radius:0;padding:16px}.vh-parity-request-grid{grid-template-columns:1fr}.vh-parity-request>header{align-items:start}.vh-parity-request .vh-queue-actions{grid-template-columns:1fr}}
+@media(max-width:600px){.vh-parity-request{padding:16px}.vh-parity-request>header{align-items:start}.vh-parity-request-details{padding:12px}.vh-parity-request .vh-queue-actions{grid-template-columns:1fr}}
 
 .vh-parity-queue-header{padding:0 0 4px;background:transparent;box-shadow:none;border:0}.vh-parity-queue-header h1{margin-top:0}
-@media(max-width:640px){.vh-parity-request{max-width:100vw;width:100vw}}
 /* Scoped metadata is text, not the legacy location badge; header must not shrink over content. */
 .vh-v50-clinic-shell .vh-clinic-main{display:flex;flex-direction:column;height:100dvh;min-height:0}
 .vh-v50-clinic-shell .vh-clinic-topbar{flex:0 0 auto}

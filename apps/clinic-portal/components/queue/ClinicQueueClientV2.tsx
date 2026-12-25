@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { HoldAuditTrail, ManualConfirmationQueue, ManualConfirmationQueueItem } from '@/lib/api/clinic-queue';
+import type { ManualConfirmationQueue, ManualConfirmationQueueItem } from '@/lib/api/clinic-queue';
 import { BookingHold, BookingHoldParseError, BookingHoldState, parseBookingHold } from '@/lib/api/booking-hold';
 import {serviceDisplay,timezoneLabel} from '@/lib/product-display';
 import {useClinicDisplayContext} from '@/components/layout/ClinicDisplayContext';
@@ -9,7 +9,7 @@ import {journalDayAt} from '@/lib/journal-day';
 import {QueueDialog} from './QueueDialog';
 import { AlternativeSlotDrawer } from './AlternativeSlotDrawer';
 
-type Props = { clinicId: string; locationId: string; initialQueue: ManualConfirmationQueue; canInspectHold: boolean; canReplayHold: boolean; canProposeAlternative?:boolean; canViewAudit?:boolean; embedded?:boolean; priority?:boolean; pilot?:boolean; day?:string; timezone?:string; canDecide?:boolean; onAccessLost?:()=>void; onReadback?:()=>void; onBusyChange?:(busy:boolean)=>void; onSelectDay?:(day:string)=>void };
+type Props = { clinicId: string; locationId: string; initialQueue: ManualConfirmationQueue; canInspectHold: boolean; canReplayHold: boolean; canProposeAlternative?:boolean; embedded?:boolean; priority?:boolean; pilot?:boolean; day?:string; timezone?:string; canDecide?:boolean; onAccessLost?:()=>void; onReadback?:()=>void; onBusyChange?:(busy:boolean)=>void; onSelectDay?:(day:string)=>void };
 type RowState = 'idle' | 'confirming' | 'declining' | 'requestingNotes' | 'fenced';
 
 const SLA_CRITICAL_MS = 180000;
@@ -73,11 +73,17 @@ export function isQueuePayload(payload: unknown, clinicId: string, locationId: s
       && timestampMs(item.slot?.startsAt) !== null
       && timestampMs(item.slot?.endsAt) !== null
       && (item.latestAudit == null || timestampMs(item.latestAudit.occurredAt) !== null)
+      && (item.contact === undefined || (item.contact !== null && [
+        item.contact.displayName, item.contact.phone, item.contact.email,
+      ].every(value => value === null || typeof value === 'string')))
+      && (item.doctorOptions === undefined || (Array.isArray(item.doctorOptions) && item.doctorOptions.every(
+        option => option && typeof option.slotId === 'string' && typeof option.displayName === 'string'
+      )))
       && typeof item.pet?.name === 'string';
   });
 }
 
-export function ClinicQueueClientV2({ clinicId, locationId, initialQueue, canInspectHold, canReplayHold, canProposeAlternative=true, canViewAudit=true, embedded=false, priority=false, pilot=false, day, timezone, canDecide=true, onAccessLost, onReadback, onBusyChange, onSelectDay }: Props) {
+export function ClinicQueueClientV2({ clinicId, locationId, initialQueue, canInspectHold, canReplayHold, canProposeAlternative=true, embedded=false, priority=false, pilot=false, day, timezone, canDecide=true, onAccessLost, onReadback, onBusyChange, onSelectDay }: Props) {
   const display=useClinicDisplayContext(),zone=timezone??display?.timezone??'UTC';
   const Root=embedded?'section':'main';
   const mounted=useRef(true);
@@ -94,10 +100,6 @@ export function ClinicQueueClientV2({ clinicId, locationId, initialQueue, canIns
   const [alternativeItem, setAlternativeItem] = useState<ManualConfirmationQueueItem | null>(null);
   const [notesItem, setNotesItem] = useState<ManualConfirmationQueueItem | null>(null);
   const [declineItem, setDeclineItem] = useState<ManualConfirmationQueueItem | null>(null);
-  const [auditItem, setAuditItem] = useState<ManualConfirmationQueueItem | null>(null);
-  const [auditTrail, setAuditTrail] = useState<HoldAuditTrail | null>(null);
-  const [auditLoading, setAuditLoading] = useState(false);
-  const [auditError, setAuditError] = useState<string | null>(null);
   const [holdItem, setHoldItem] = useState<ManualConfirmationQueueItem | null>(null);
   const commandKeys = useRef(new Map<string, string>());
   const refreshRequest = useRef<AbortController | null>(null);
@@ -192,10 +194,10 @@ export function ClinicQueueClientV2({ clinicId, locationId, initialQueue, canIns
     };
   }, [refresh]);
 
-  const confirm = useCallback(async (item: ManualConfirmationQueueItem) => {
+  const confirm = useCallback(async (item: ManualConfirmationQueueItem, selectedSlotId?: string) => {
     const holdId = item.holdId;
     if ((rowState[holdId] ?? 'idle') !== 'idle') return;
-    const mapKey = commandKey(holdId, 'confirm');
+    const mapKey = `${commandKey(holdId, 'confirm')}:${item.version}:${selectedSlotId ?? item.slot.id}`;
     const key = commandKeys.current.get(mapKey) ?? crypto.randomUUID();
     commandKeys.current.set(mapKey, key);
     setRowState((state) => ({ ...state, [holdId]: 'confirming' }));
@@ -203,7 +205,12 @@ export function ClinicQueueClientV2({ clinicId, locationId, initialQueue, canIns
     try {
       const response = await fetch(`/api/clinic/booking-holds/${holdId}/confirm`, {
         method: 'POST',
-        headers: { 'Idempotency-Key': key, 'If-Match': String(item.version), 'X-Correlation-ID': correlationId() },
+        headers: {
+          'Idempotency-Key': key,
+          'If-Match': String(item.version),
+          'X-Correlation-ID': correlationId(),
+          ...(selectedSlotId ? { 'X-Doctor-Slot-Id': selectedSlotId } : {}),
+        },
       });
       if(!mounted.current)return;
       if(response.status===401||response.status===403){rejectAccess();return;}
@@ -229,6 +236,13 @@ export function ClinicQueueClientV2({ clinicId, locationId, initialQueue, canIns
         setRowState((state) => ({ ...state, [holdId]: 'idle' }));
         setNotice('Сначала обработайте более раннюю заявку. Очередь обновлена.');
         await refresh(true, true);
+        return;
+      }
+      if (selectedSlotId && code === 'SLOT_UNAVAILABLE') {
+        commandKeys.current.delete(mapKey);
+        setNotice('Выбранный врач больше недоступен на это время. Выберите врача из обновлённого списка.');
+        await refresh(true, true);
+        setRowState((state) => ({ ...state, [holdId]: 'idle' }));
         return;
       }
       if ([409, 422, 423].includes(response.status)) {
@@ -301,31 +315,6 @@ export function ClinicQueueClientV2({ clinicId, locationId, initialQueue, canIns
     }
   }, [refresh, rowState, rejectAccess]);
 
-  const openAudit = useCallback(async (item: ManualConfirmationQueueItem) => {
-    setAuditItem(item);
-    setAuditTrail(null);
-    setAuditError(null);
-    setAuditLoading(true);
-    try {
-      const response = await fetch(`/api/clinic/${clinicId}/locations/${locationId}/booking-holds/${item.holdId}/audit-trail`, { cache: 'no-store' });
-      if (!mounted.current) return;
-      if (response.status === 401 || response.status === 403) {
-        rejectAccess();
-        return;
-      }
-      const payload = await response.json().catch(() => null) as HoldAuditTrail | null;
-      if (!response.ok || !payload) {
-        setAuditError('Не удалось загрузить историю заявки.');
-        return;
-      }
-      setAuditTrail(payload);
-    } catch {
-      setAuditError('Нет связи с VetHelp. История недоступна.');
-    } finally {
-      setAuditLoading(false);
-    }
-  }, [clinicId, locationId, rejectAccess]);
-
   const requestNotes = useCallback(async (item: ManualConfirmationQueueItem, noteRequest: string) => {
     const holdId = item.holdId;
     if ((rowState[holdId] ?? 'idle') !== 'idle') return;
@@ -379,7 +368,7 @@ export function ClinicQueueClientV2({ clinicId, locationId, initialQueue, canIns
     }
   }, [refresh, rowState, rejectAccess]);
 
-  const busy=Boolean(alternativeItem||notesItem||declineItem||auditItem||holdItem||Object.values(rowState).some(value=>value!=='idle'&&value!=='fenced'));
+  const busy=Boolean(alternativeItem||notesItem||declineItem||holdItem||Object.values(rowState).some(value=>value!=='idle'&&value!=='fenced'));
   useEffect(()=>{onBusyChange?.(busy);},[busy,onBusyChange]);
   const serverNowMs = now + offsetMs;
   // The server only counts earlier unexpired requests for FIFO. Keep the branch order
@@ -435,7 +424,7 @@ export function ClinicQueueClientV2({ clinicId, locationId, initialQueue, canIns
                 </tr>
               </thead>
               <tbody className="grid gap-3" role="rowgroup">
-                {visible.map(({item, index}) => <QueueRow compact={priority} notice={notice} timezone={zone} key={item.holdId} item={item} position={index + 1} serverNowMs={serverNowMs} state={rowState[item.holdId] ?? 'idle'} canAct={canDecide && online && firstActionableIndex === index} onConfirm={canDecide?confirm:undefined} onDecline={canDecide?setDeclineItem:undefined} onAlternative={item.subjectKind!=='GUEST'&&canDecide&&canProposeAlternative?setAlternativeItem:undefined} onNotes={canDecide?setNotesItem:undefined} onAudit={canViewAudit?openAudit:undefined} onHold={canInspectHold ? setHoldItem : undefined} />)}
+                {visible.map(({item, index}) => <QueueRow compact={priority} notice={notice} timezone={zone} key={item.holdId} item={item} position={index + 1} serverNowMs={serverNowMs} state={rowState[item.holdId] ?? 'idle'} canAct={canDecide && online && firstActionableIndex === index} onConfirm={canDecide?confirm:undefined} onDecline={canDecide?setDeclineItem:undefined} onAlternative={item.subjectKind!=='GUEST'&&canDecide&&canProposeAlternative?setAlternativeItem:undefined} onNotes={canDecide?setNotesItem:undefined} onHold={canInspectHold ? setHoldItem : undefined} />)}
               </tbody>
             </table>
           )}
@@ -444,7 +433,6 @@ export function ClinicQueueClientV2({ clinicId, locationId, initialQueue, canIns
       <AlternativeSlotDrawer timezone={zone} serverNow={new Date(serverNowMs).toISOString()} onAccessLost={onAccessLost} locationId={locationId} item={alternativeItem} onClose={() => setAlternativeItem(null)} onProposed={async (succeeded=true) => { setNotice(succeeded?'Альтернативное время отправлено владельцу.':'Заявка изменилась. Очередь обновлена.'); await refresh(true, true); }} />
       <RequestNotesDrawer item={notesItem} submitting={notesItem ? rowState[notesItem.holdId] === 'requestingNotes' : false} onClose={() => setNotesItem(null)} onSubmit={requestNotes} />
       <DeclineDialog item={declineItem} submitting={declineItem ? rowState[declineItem.holdId] === 'declining' : false} onClose={() => setDeclineItem(null)} onConfirm={decline} />
-      <AuditTrailDrawer item={auditItem} trail={auditTrail} loading={auditLoading} error={auditError} onClose={() => { setAuditItem(null); setAuditTrail(null); setAuditError(null); }} />
       {canInspectHold ? <BookingHoldDrawer item={holdItem} canReplay={canReplayHold} onClose={() => setHoldItem(null)} /> : null}
     </Root>
   );
@@ -454,7 +442,7 @@ function Empty() {
   return <div className="px-6 py-10 text-center"><p className="text-lg font-semibold text-slate-900">Нет заявок, ожидающих подтверждения</p><p className="mt-2 text-sm text-slate-600">Новые заявки появятся здесь в порядке поступления.</p></div>;
 }
 
-function QueueRow({ compact,notice,timezone='UTC',item, position, serverNowMs, state, canAct, onConfirm, onDecline, onAlternative, onNotes, onAudit, onHold }: { compact:boolean;notice:string|null;timezone?:string;item: ManualConfirmationQueueItem; position: number; serverNowMs: number; state: RowState; canAct: boolean; onConfirm?: (item: ManualConfirmationQueueItem) => void; onDecline?: (item: ManualConfirmationQueueItem) => void; onAlternative?: (item: ManualConfirmationQueueItem) => void; onNotes?: (item: ManualConfirmationQueueItem) => void; onAudit?: (item: ManualConfirmationQueueItem) => void; onHold?: (item: ManualConfirmationQueueItem) => void }) {
+function QueueRow({ compact,notice,timezone='UTC',item, position, serverNowMs, state, canAct, onConfirm, onDecline, onAlternative, onNotes, onHold }: { compact:boolean;notice:string|null;timezone?:string;item: ManualConfirmationQueueItem; position: number; serverNowMs: number; state: RowState; canAct: boolean; onConfirm?: (item: ManualConfirmationQueueItem, selectedSlotId?: string) => void; onDecline?: (item: ManualConfirmationQueueItem) => void; onAlternative?: (item: ManualConfirmationQueueItem) => void; onNotes?: (item: ManualConfirmationQueueItem) => void; onHold?: (item: ManualConfirmationQueueItem) => void }) {
   const [opened,setOpened]=useState(false);const dialog=useRef<HTMLDialogElement>(null);const decisionTrigger=useRef<HTMLButtonElement>(null);
   const closeRequest=()=>{dialog.current?.close();setOpened(false);decisionTrigger.current?.focus();};
   useEffect(()=>{if(opened&&dialog.current&&!dialog.current.open){dialog.current.showModal();dialog.current.querySelector('h2')?.focus();}},[opened]);
@@ -488,6 +476,14 @@ function QueueRow({ compact,notice,timezone='UTC',item, position, serverNowMs, s
         ? 'Ожидает очередь'
         : 'Подтвердить';
   const disabled = blocked || state !== 'idle';
+  const [selectedSlotId, setSelectedSlotId] = useState<string>();
+  const options = item.doctorOptions ?? [];
+  const doctorSlotId = selectedSlotId === undefined ? options[0]?.slotId :
+    options.find(option => option.slotId === selectedSlotId)?.slotId;
+  const selectionLost = selectedSlotId !== undefined && doctorSlotId === undefined;
+  const contact = item.contact ?? item.guestContact;
+  const email = item.contact?.email;
+
   return (
     <tr role="row" data-critical={compact && critical || undefined} className={`vh-queue-card ${breached ? 'bg-red-50 text-red-950' : critical ? 'bg-red-50/70 text-slate-950' : 'bg-white text-slate-900'}`}>
       <td role="cell">
@@ -501,7 +497,56 @@ function QueueRow({ compact,notice,timezone='UTC',item, position, serverNowMs, s
         {!compact && item.latestAudit ? <p className="mt-1 text-xs text-slate-600">Последнее: {auditAction(item.latestAudit.action)} · {dt(item.latestAudit.occurredAt, timezone)}</p> : null}
       </td>
       <td role="cell"><span className={`inline-flex rounded-full px-2.5 py-1 text-sm font-semibold ${(critical || breached) ? 'bg-red-100 text-red-800' : 'bg-slate-100 text-slate-700'}`} aria-live={critical || breached ? 'polite' : undefined}>{slaLabel}</span>{(critical || breached) ? <p className="mt-2 text-xs font-medium text-red-800">{breached ? 'Срок ответа истёк. Обновите очередь, чтобы проверить статус.' : 'Внимание: срок подтверждения истекает.'}</p> : !canAct ? <p className="mt-2 text-xs text-slate-600">Сначала обработайте более раннюю заявку.</p> : null}</td>
-      <td role="cell" className="vh-queue-card-actions"><button ref={decisionTrigger} type="button" className="vh-parity-decision-button" onClick={()=>setOpened(true)}>Решить заявку →</button>{opened?<dialog ref={dialog} className="vh-parity-request" aria-labelledby={`request-title-${item.holdId}`} onCancel={event=>{event.preventDefault();if(state==='idle'||state==='fenced')closeRequest();}}><header><h2 id={`request-title-${item.holdId}`} tabIndex={-1}>Заявка · {item.pet.name}</h2><button type="button" disabled={state!=='idle'&&state!=='fenced'} onClick={closeRequest} className="shrink-0" aria-label="К списку заявок">К списку</button></header><p className="vh-parity-request-sub">Выбранное время ещё не подтверждено. Заявки обрабатываются по порядку поступления.</p><p>Срок ответа: {slaLabel}</p>{notice?<p role="status">{notice}</p>:null}<div className="vh-parity-request-grid"><section><p className="vh-parity-request-status">Ожидает решения клиники</p><h3>{dt(item.slot.startsAt,timezone)} · {timezoneLabel(timezone)}</h3><p>{serviceDisplay(item.service?.displayName??'Услуга не указана').name}</p><dl><dt>Питомец</dt><dd>{item.pet.name} · {species(item.pet.species)}</dd>{item.subjectKind==='GUEST'?<><dt>Гостевая заявка</dt><dd>{item.guestContact?.displayName??'Имя не указано'}{item.guestContact?.phone?` · ${item.guestContact.phone}`:''}<span className="block text-xs text-slate-600">Телефон не подтверждён</span></dd></>:null}<dt>Поступила</dt><dd>{dt(item.manualConfirmPendingAt,timezone)}</dd></dl><div className="vh-queue-actions">{onConfirm?<button type="button" disabled={blocked || state !== 'idle'} onClick={() => onConfirm(item)} className="w-full rounded-lg bg-blue-700 px-3 py-2 text-sm font-semibold text-white hover:bg-blue-800 disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-600">{actionLabel}</button>:null}{onAlternative?<button type="button" disabled={blocked || state !== 'idle'} onClick={() => {setOpened(false);onAlternative(item);}} className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400">Другое время</button>:null}{onNotes?<button type="button" disabled={blocked || state !== 'idle'} onClick={() => {setOpened(false);onNotes(item);}} className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:bg-slate-100 disabled:text-slate-400">Уточнения</button>:null}{onDecline?<button type="button" disabled={blocked || state !== 'idle'} onClick={() => {setOpened(false);onDecline(item);}} className="w-full rounded-lg border border-red-200 bg-white px-3 py-2 text-sm font-semibold text-red-700 hover:bg-red-50 disabled:cursor-not-allowed disabled:border-slate-200 disabled:bg-slate-100 disabled:text-slate-400">Отклонить</button>:null}{onHold ? <button type="button" onClick={() => {closeRequest();onHold(item);}} className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-100">Состояние удержания</button> : null}{onAudit?<button type="button" onClick={() => {setOpened(false);onAudit(item);}} className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-100">История</button>:null}</div></section><aside><strong>Решение регистратора</strong><p>{slaLabel}</p><p>Подтверждение фиксирует запись на сервере. Предложение другого времени требует решения владельца.</p>{!canAct?<p>Сначала обработайте более раннюю заявку или обновите очередь.</p>:null}</aside></div></dialog>:null}</td>
+      <td role="cell" className="vh-queue-card-actions">
+        <button ref={decisionTrigger} type="button" className="vh-parity-decision-button" onClick={() => {
+          setSelectedSlotId(undefined);
+          setOpened(true);
+        }}>Решить заявку →</button>
+        {opened && <dialog ref={dialog} className="vh-parity-request" aria-labelledby={`request-title-${item.holdId}`}
+          onCancel={event => { event.preventDefault(); if (state === 'idle' || state === 'fenced') closeRequest(); }}>
+          <header>
+            <h2 id={`request-title-${item.holdId}`} tabIndex={-1}>Заявка · {item.pet.name}</h2>
+            <button type="button" disabled={state !== 'idle' && state !== 'fenced'} onClick={closeRequest}
+              className="shrink-0" aria-label="К списку заявок">К списку</button>
+          </header>
+          <p className="vh-parity-request-sub">Срок ответа: {slaLabel}</p>
+          {notice && <p role="status">{notice}</p>}
+          <section className="vh-parity-request-details">
+            <h3>{dt(item.slot.startsAt, timezone)} · {timezoneLabel(timezone)}</h3>
+            <p>{serviceDisplay(item.service?.displayName ?? 'Услуга не указана').name}</p>
+            <dl>
+              <dt>Питомец</dt><dd>{item.pet.name} · {species(item.pet.species)}</dd>
+              <dt>{item.subjectKind === 'GUEST' ? 'Гостевая заявка' : 'Владелец'}</dt>
+              <dd>{contact?.displayName ?? 'Имя не указано'}</dd>
+              <dt>Телефон</dt><dd>{contact?.phone ?? 'Не указан'}</dd>
+              {item.subjectKind === 'GUEST' && contact?.phone && <dd className="text-xs text-slate-600">Телефон не подтверждён</dd>}
+              <dt>Почта</dt><dd>{email ?? 'Не указана'}</dd>
+              <dt>Поступила</dt><dd>{dt(item.manualConfirmPendingAt, timezone)}</dd>
+            </dl>
+            {onConfirm && (options.length > 0 || selectionLost) && <div className="vh-request-doctor">
+              <label htmlFor={`request-doctor-${item.holdId}`}>Врач</label>
+              <select id={`request-doctor-${item.holdId}`} value={doctorSlotId ?? ''} disabled={disabled}
+                onChange={event => setSelectedSlotId(event.target.value)}>
+                {selectionLost && <option value="" disabled>Выберите врача</option>}
+                {options.map(option => <option key={option.slotId} value={option.slotId}>{option.displayName}</option>)}
+              </select>
+            </div>}
+            {selectionLost && <p role="status">Выбранный врач больше недоступен на это время.</p>}
+            <div className="vh-queue-actions">
+              {onConfirm && <button type="button" disabled={disabled || selectionLost} onClick={() => onConfirm(item, doctorSlotId)}
+                className="w-full rounded-lg bg-blue-700 px-3 py-2 text-sm font-semibold text-white hover:bg-blue-800 disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-600">{actionLabel}</button>}
+              {onAlternative && <button type="button" disabled={disabled} onClick={() => {setOpened(false);onAlternative(item);}}
+                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:border-slate-100 disabled:text-slate-400">Другое время</button>}
+              {onNotes && <button type="button" disabled={disabled} onClick={() => {setOpened(false);onNotes(item);}}
+                className="w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 disabled:cursor-not-allowed disabled:border-slate-100 disabled:text-slate-400">Уточнения</button>}
+              {onDecline && <button type="button" disabled={disabled} onClick={() => {setOpened(false);onDecline(item);}}
+                className="w-full rounded-lg border border-red-200 bg-white px-3 py-2 text-sm font-semibold text-red-700 hover:bg-red-50 disabled:cursor-not-allowed disabled:border-slate-100 disabled:text-slate-400">Отклонить</button>}
+              {onHold && <button type="button" onClick={() => {closeRequest();onHold(item);}}
+                className="w-full rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-100">Состояние удержания</button>}
+            </div>
+          </section>
+        </dialog>}
+      </td>
     </tr>
   );
 }
@@ -588,54 +633,6 @@ function DeclineDialog({ item, submitting, onClose, onConfirm }: { item: ManualC
         </footer>
       </section>
     </QueueDialog>
-  );
-}
-
-function AuditTrailDrawer({ item, trail, loading, error, onClose }: { item: ManualConfirmationQueueItem | null; trail: HoldAuditTrail | null; loading: boolean; error: string | null; onClose: () => void }) {
-  if (!item) return null;
-  return (
-    <div className="fixed inset-0 z-50" role="dialog" aria-modal="true" aria-labelledby="audit-title">
-      <button type="button" aria-label="Close" className="absolute inset-0 bg-slate-950/40" onClick={onClose} />
-      <aside className="absolute right-0 top-0 flex h-full w-full max-w-xl flex-col bg-white shadow-2xl">
-        <header className="border-b border-slate-200 px-6 py-5">
-          <p className="text-sm font-semibold text-blue-700">VetHelp audit trail</p>
-          <h2 id="audit-title" className="mt-1 text-2xl font-semibold text-slate-950">История заявки</h2>
-          <p className="mt-2 text-sm text-slate-600">{item.pet.name} · {dt(item.slot.startsAt)}</p>
-        </header>
-        <section className="flex-1 overflow-y-auto px-6 py-4">
-          {loading ? (
-            <div className="space-y-3">{Array.from({ length: 5 }).map((_, index) => <div key={index} className="h-20 animate-pulse rounded-xl bg-slate-100" />)}</div>
-          ) : error ? (
-            <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800" role="alert">{error}</div>
-          ) : !trail || trail.items.length === 0 ? (
-            <div className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-6 text-sm text-slate-600">История пока пуста.</div>
-          ) : (
-            <ol className="space-y-3">
-              {trail.items.map((event) => (
-                <li key={event.id} className="rounded-xl border border-slate-200 bg-white px-4 py-3">
-                  <div className="flex items-start justify-between gap-3">
-                    <div>
-                      <p className="text-sm font-semibold text-slate-950">{auditAction(event.action)}</p>
-                      <p className="mt-1 text-xs text-slate-500">{event.actorType}{event.actorId ? ` · ${event.actorId}` : ''}</p>
-                    </div>
-                    <time className="shrink-0 text-xs text-slate-500">{dt(event.occurredAt)}</time>
-                  </div>
-                  {event.correlationId ? <p className="mt-2 text-xs text-slate-500">Correlation: {event.correlationId}</p> : null}
-                  {event.causationId ? <p className="mt-1 text-xs text-slate-500">Causation: {event.causationId}</p> : null}
-                  {event.traceparent ? <p className="mt-1 break-all text-xs text-slate-500">Traceparent: {event.traceparent}</p> : null}
-                  <p className="mt-2 break-all text-xs text-slate-500">Ссылка: {event.eventRef}</p>
-                  <p className="mt-1 text-xs text-slate-500">Хранить до: {dt(event.retainedUntil)}</p>
-                  <pre className="mt-3 max-h-32 overflow-auto rounded-lg bg-slate-50 p-3 text-xs text-slate-600">{JSON.stringify(event.payload, null, 2)}</pre>
-                </li>
-              ))}
-            </ol>
-          )}
-        </section>
-        <footer className="border-t border-slate-200 px-6 py-4">
-          <button type="button" onClick={onClose} className="w-full rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50">Закрыть</button>
-        </footer>
-      </aside>
-    </div>
   );
 }
 

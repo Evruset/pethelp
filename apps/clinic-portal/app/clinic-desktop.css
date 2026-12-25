@@ -210,13 +210,15 @@
 .vh-workspace .vh-journal-list > li { padding: 14px 16px; }
 .desk-visit {
   display: grid;
-  grid-template-columns: minmax(130px,.8fr) minmax(100px,.85fr) minmax(0,1.8fr) auto;
+  grid-template-columns: minmax(120px,.8fr) minmax(80px,.8fr) minmax(0,1.4fr) minmax(0,1.3fr) auto;
   gap: 14px;
   align-items: center;
   font-size: 14px;
   color: #18264b;
 }
-.desk-visit > div { min-width: 0; }
+.desk-visit > div { min-width: 0; overflow-wrap: anywhere; }
+.desk-contact span { display: block; color: #506581; }
+.desk-visit .desk-actions { grid-column: -2/-1; }
 .desk-visit time, .desk-visit strong { display: block; font-size: 15px; font-weight: 650; }
 .desk-visit time { font-size: 16px; font-variant-numeric: tabular-nums; }
 .desk-status { display: inline-flex; margin-top: 5px; padding: 3px 9px; border-width: 1px; border-radius: 20px; font-size: 12px; font-weight: 600; }
@@ -264,7 +266,7 @@
 .desk-modal p button { text-decoration: underline; }
 @container (max-width: 900px) {
   .desk-search { flex-basis: 100%; }
-  .desk-visit { grid-template-columns: minmax(115px,.9fr) minmax(90px,.7fr) minmax(0,1.5fr); }
+  .desk-visit { grid-template-columns: minmax(115px,.9fr) minmax(65px,.7fr) minmax(0,1.3fr) minmax(0,1fr); }
   .desk-visit .desk-actions { grid-column: 1/-1; }
   .desk-priority .vh-queue-panel tbody tr { grid-template-columns: minmax(0,1fr) minmax(0,1fr); }
 }
@@ -283,7 +285,7 @@
   .desk-calendar { margin-inline-start: 0; padding-inline: 0; }
   .vh-workspace .vh-journal-appointments > header { justify-content: space-between; font-size: 14px; }
   .desk-visit { grid-template-columns: 1fr 1fr; gap: 12px; }
-  .desk-visit > div:nth-child(3) { grid-column: 1/-1; }
+  .desk-visit > div:nth-child(3), .desk-visit > .desk-contact { grid-column: 1/-1; }
   .desk-actions :is(button,a) { padding-inline: 8px; flex: 1 1 auto; }
   .vh-queue-modal.desk-modal { padding: 14px 16px 18px; }
 }

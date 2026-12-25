@@ -41,6 +41,12 @@ export async function GET(request: Request, context: RouteContext): Promise<Next
     if (!hasCapability(effective, 'appointment.registry.read') || !hasClinicScope(effective, clinicId, locationId)) {
       return NextResponse.json({ code: 'LOCATION_SCOPE_DENIED' }, { status: 403 });
     }
+    if (incoming.searchParams.get('contacts') === 'yes') {
+      if (!hasCapability(effective, 'patient.admin.read')) {
+        return NextResponse.json({ code: 'LOCATION_SCOPE_DENIED' }, { status: 403, headers: { 'Cache-Control': 'no-store' } });
+      }
+      upstream.searchParams.set('contacts', 'yes');
+    }
     const response = await fetch(upstream, {
       headers: { Authorization: `Bearer ${session.token}`, Accept: 'application/json' },
       cache: 'no-store',

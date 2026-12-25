@@ -20,6 +20,8 @@ const evidenceDir = process.env.V50_SHELL_EVIDENCE_DIR;
 const mockBackendPort = Number(process.env.CLINIC_PORTAL_MOCK_PORT ?? 3212);
 
 type QueueItem = {
+  contact?: { displayName: string | null; phone: string | null; email: string | null };
+  doctorOptions?: Array<{ slotId: string; displayName: string }>;
   holdId: string;
   version: number;
   holdExpiresAt: string;
@@ -43,7 +45,7 @@ let queueFailures = 0;
 let holdQueueResponse = false;
 let releaseQueue: (() => void) | undefined;
 let queueReads = 0;
-let confirmRequests: Array<{ holdId: string; ifMatch: string | undefined; idempotencyKey: string | undefined }> = [];
+let confirmRequests: Array<{ doctorSlotId?: string; holdId: string; ifMatch: string | undefined; idempotencyKey: string | undefined }> = [];
 let alternativeRequests: Array<{ holdId: string; newSlotId: string; ifMatch: string | undefined; idempotencyKey: string | undefined }> = [];
 let declineRequests: Array<{ holdId: string; declineReason: string; ifMatch: string | undefined; idempotencyKey: string | undefined }> = [];
 let notesRequests: Array<{ holdId: string; noteRequest: string; ifMatch: string | undefined; idempotencyKey: string | undefined }> = [];
@@ -242,6 +244,46 @@ test('confirms the first actionable hold and refreshes authoritative queue', asy
     expect(confirmRequests).toEqual([{ holdId: holdA, ifMatch: '1', idempotencyKey: expect.any(String) }]);
     expect(queueReads).toBeGreaterThanOrEqual(2);
   });
+});
+
+test('centers the request and confirms with the selected doctor slot', async ({ page, context, baseURL }) => {
+  const reservedSlotId = items[0].slot.id;
+  items[0] = {
+    ...items[0],
+    contact: { displayName: 'Тестовый владелец', phone: '+70000000000', email: 'owner@example.test' },
+    doctorOptions: [
+      { slotId: reservedSlotId, displayName: 'Первый врач' },
+      { slotId: alternativeSlotA, displayName: 'Второй врач' },
+    ],
+  };
+  confirmMode = 'server-error-once';
+  await addClinicSession(context, baseURL);
+  await page.goto(`/clinics/${clinicId}/locations/${locationId}/queue`);
+  const dialog = (await queueAction(page, 'Барс')).getByRole('dialog');
+  const doctor = dialog.getByRole('combobox', { name: 'Врач', exact: true });
+  await expect(doctor).toHaveValue(reservedSlotId);
+  for (const value of ['Тестовый владелец', '+70000000000', 'owner@example.test']) {
+    await expect(dialog.getByText(value, { exact: true })).toBeVisible();
+  }
+  await expect(dialog.getByRole('button', { name: 'История', exact: true })).toHaveCount(0);
+  await expect(dialog.getByText('Решение регистратора', { exact: true })).toHaveCount(0);
+  for (const width of [1440, 390]) {
+    const height = 840;
+    await page.setViewportSize({ width, height });
+    const box = (await dialog.boundingBox())!;
+    expect(Math.abs(box.x + box.width / 2 - width / 2)).toBeLessThan(2);
+    expect(Math.abs(box.y + box.height / 2 - height / 2)).toBeLessThan(2);
+  }
+
+  await doctor.selectOption(alternativeSlotA);
+  const confirm = dialog.getByRole('button', { name: 'Подтвердить', exact: true });
+  await confirm.click();
+  await expect(dialog.getByText('Не удалось подтвердить запись.')).toBeVisible();
+  await confirm.click();
+  await expect(rowFor(page, 'Барс')).toHaveCount(0);
+  expect(confirmRequests).toHaveLength(2);
+  expect(confirmRequests.map(request => request.doctorSlotId)).toEqual([alternativeSlotA, alternativeSlotA]);
+  expect(confirmRequests[1].idempotencyKey).toBe(confirmRequests[0].idempotencyKey);
 });
 
 test('declines with a required reason and refreshes the authoritative queue', async ({ page, context, baseURL }) => {
@@ -639,7 +681,9 @@ function handleBackendRequest(request: IncomingMessage, response: ServerResponse
   const confirmMatch = url.pathname.match(/^\/v1\/clinic\/booking-holds\/([^/]+)\/confirm$/);
   if (request.method === 'POST' && confirmMatch) {
     const holdId = confirmMatch[1];
+    const doctorSlotId = headerValue(request, 'x-doctor-slot-id');
     confirmRequests.push({
+      ...(doctorSlotId ? { doctorSlotId } : {}),
       holdId,
       ifMatch: headerValue(request, 'if-match'),
       idempotencyKey: headerValue(request, 'idempotency-key'),

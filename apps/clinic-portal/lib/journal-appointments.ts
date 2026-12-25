@@ -7,7 +7,7 @@ export type JournalAppointments = {clinicId:string; locationId:string; day: stri
 /** Read projection over BOTH existing registries, never a second appointment state machine.
  * Two pages per bucket per interaction; unfinished scans remain explicitly incomplete. */
 export async function loadJournalAppointments(
-  input: {clinicId: string; locationId: string; day: string; timezone: string; signal: AbortSignal},
+  input: {clinicId: string; locationId: string; day: string; timezone: string; includeContacts?: boolean; signal: AbortSignal},
   previous?: JournalAppointments,
   fetchPage = fetchClinicAppointments,
 ): Promise<JournalAppointments> {

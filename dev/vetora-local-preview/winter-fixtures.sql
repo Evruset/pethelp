@@ -106,6 +106,7 @@ INSERT INTO appointment_slots(clinic_location_id,service_id,staff_id,doctor_id,s
 INSERT INTO booking_holds(id,slot_id,owner_id,pet_id,state,expires_at,state_changed_at,created_at,updated_at,confirmation_sla_expires_at)
  SELECT hold,slot,owner_id,pet_id,phase,CASE WHEN phase='MANUAL_CONFIRM_PENDING' THEN starts-interval '5 minutes' ELSE submitted+interval '15 minutes' END,
  submitted,submitted,submitted,CASE WHEN phase='MANUAL_CONFIRM_PENDING' THEN starts-interval '5 minutes' END FROM plan;
+\ir winter-contacts.sql
 INSERT INTO appointments(id,hold_id,owner_id,pet_id,clinic_location_id,slot_id,status,created_at,updated_at,lifecycle_state)
  SELECT appointment,hold,owner_id,pet_id,loc,slot,phase,submitted+interval '3 minutes',
  CASE WHEN phase='COMPLETED' THEN ends ELSE submitted+interval '3 minutes' END,CASE WHEN phase='CONFIRMED' THEN 'CONFIRMED' END

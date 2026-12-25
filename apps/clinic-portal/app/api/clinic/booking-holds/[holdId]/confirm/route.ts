@@ -36,7 +36,8 @@ export async function POST(request: Request, context: RouteContext): Promise<Nex
   const idempotencyKey = requiredUuid(request.headers.get('Idempotency-Key'));
   const correlationId = requiredUuid(request.headers.get('X-Correlation-ID')) ?? randomUUID();
   const ifMatch = requiredVersion(request.headers.get('If-Match'));
-  if (!idempotencyKey || !ifMatch) {
+  const doctorSlotId = request.headers.get('X-Doctor-Slot-Id');
+  if (!idempotencyKey || !ifMatch || (doctorSlotId !== null && !requiredUuid(doctorSlotId))) {
     return NextResponse.json({ code: 'INVALID_REQUEST' }, { status: 400 });
   }
 
@@ -48,6 +49,7 @@ export async function POST(request: Request, context: RouteContext): Promise<Nex
         Accept: 'application/json',
         'Idempotency-Key': idempotencyKey,
         'If-Match': ifMatch,
+        ...(doctorSlotId ? { 'X-Doctor-Slot-Id': doctorSlotId } : {}),
         'X-Correlation-ID': correlationId,
       },
       cache: 'no-store',

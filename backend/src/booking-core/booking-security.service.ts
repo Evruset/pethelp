@@ -1,3 +1,4 @@
+import { reserveDoctorWindow } from './confirmation-doctor';
 import { HttpStatus, Injectable, Logger, Optional } from '@nestjs/common';
 import { createHash } from 'crypto';
 import type { PoolClient } from 'pg';
@@ -47,6 +48,7 @@ interface ReleaseHoldRow {
 }
 
 interface ClinicReceiptEvidence {
+  doctorSlotId?: string;
   previousConfirmFingerprint?: string;
   holdId: string;
   expectedVersion: number;
@@ -72,7 +74,7 @@ export class BookingSecurityService {
     @Optional() private readonly patientAssociation?: ClinicPatientAssociationLifecycleService,
   ) {}
 
-  async confirmManualHold(input: { holdId: string; employee: JwtPayload; idempotencyKey: string; correlationId: string; expectedVersion: number }): Promise<ConfirmHoldResult> {
+  async confirmManualHold(input: { doctorSlotId?: string; holdId: string; employee: JwtPayload; idempotencyKey: string; correlationId: string; expectedVersion: number }): Promise<ConfirmHoldResult> {
     try {
       const outcome = await this.database.withTransaction(async (client) => {
         await this.setInteractiveTransactionLimits(client);
@@ -85,7 +87,8 @@ export class BookingSecurityService {
           holdId: locked.hold_id, expectedVersion: input.expectedVersion, eventType: 'booking.confirmed.v1',
           payload: { employeeId: input.employee.sub },
           // G-09 hashed the UUID spelling supplied by the caller before PostgreSQL normalized it.
-          previousConfirmFingerprint: mvpScope.pilot && input.holdId !== locked.hold_id
+          doctorSlotId: input.doctorSlotId,
+          previousConfirmFingerprint: !input.doctorSlotId && mvpScope.pilot && input.holdId !== locked.hold_id
             ? createHash('sha256').update(JSON.stringify({ holdId: input.holdId, expectedVersion: input.expectedVersion })).digest('hex')
             : undefined,
         });
@@ -111,17 +114,22 @@ export class BookingSecurityService {
         }
         if (!canTransition(hold.state, 'CONFIRMED')) throw DomainErrors.invalidTransition();
 
+        if (input.doctorSlotId && input.doctorSlotId !== slot.id) {
+          if (hold.state !== 'MANUAL_CONFIRM_PENDING') throw DomainErrors.invalidTransition();
+          await reserveDoctorWindow(client, slot.clinic_location_id, slot.id, input.doctorSlotId);
+          slot.id = input.doctorSlotId;
+        }
         const updatedHold = await client.query<HoldRow>(`
           UPDATE booking_schema.booking_holds
-          SET state = 'CONFIRMED',
+          SET state = 'CONFIRMED', slot_id = $2::uuid,
               confirmation_sla_expires_at = NULL,
               state_changed_at = clock_timestamp(),
               version = version + 1,
               updated_at = clock_timestamp()
           WHERE id = $1::uuid
           RETURNING id, slot_id, owner_id, pet_id, state, expires_at, state_changed_at, version, created_at
-        `, [hold.id]);
-        await client.query(`
+        `, [hold.id, slot.id]);
+        const booked = await client.query(`
           UPDATE clinic_schema.appointment_slots
           SET held_count = held_count - 1,
               booked_count = booked_count + 1,
@@ -136,6 +144,7 @@ export class BookingSecurityService {
             AND held_count > 0
             AND booked_count < capacity
         `, [slot.id]);
+        if (!booked.rowCount) throw DomainErrors.slotUnavailable();
         const appointment = await client.query<{ id: string; version: number }>(`
           INSERT INTO booking_schema.appointments (hold_id,owner_id,pet_id,clinic_location_id,slot_id,subject_kind,guest_context_id)
           VALUES ($1::uuid,$2::uuid,$3::uuid,$4::uuid,$5::uuid,$6,$7::uuid)
@@ -654,13 +663,13 @@ export class BookingSecurityService {
     // Operation and employee are already part of scope. Preserve the G-09 confirm format.
     const { holdId, expectedVersion, payload: { declineReason, requestedNote } } = evidence;
     const fingerprint = createHash('sha256')
-      .update(JSON.stringify({ holdId, expectedVersion, declineReason, requestedNote })).digest('hex');
+      .update(JSON.stringify({ holdId, expectedVersion, declineReason, requestedNote, doctorSlotId: evidence.doctorSlotId })).digest('hex');
     return this.acquireIdempotency(client, scope, key, fingerprint, evidence);
   }
 
   private async verifyHistoricalCommand(client: PoolClient, row: IdempotencyRow, evidence: ClinicReceiptEvidence) {
     const body = row.response_body;
-    if (row.response_status !== 200 || body?.holdId !== evidence.holdId) throw DomainErrors.idempotencyPayloadConflict();
+    if (row.response_status !== 200 || body?.holdId !== evidence.holdId || (evidence.doctorSlotId && body.slotId !== evidence.doctorSlotId)) throw DomainErrors.idempotencyPayloadConflict();
     // A successful command advanced the hold exactly once. The outbox also retained
     // the decline reason, which was intentionally omitted from the public response.
     const match = await client.query(`

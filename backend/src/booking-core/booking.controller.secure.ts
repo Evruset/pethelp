@@ -379,16 +379,19 @@ export class BookingController {
   @ApiNotFoundResponse({ description: 'HOLD_NOT_FOUND.', type: ApiErrorDto })
   @ApiUnprocessableEntityResponse({ description: 'HOLD_EXPIRED или INVALID_STATE_TRANSITION.', type: ApiErrorDto })
   @ApiInternalServerErrorResponse({ description: 'Controlled technical failure.', type: ApiErrorDto })
+  @ApiHeader({ name: 'X-Doctor-Slot-Id', required: false, schema: { type: 'string', format: 'uuid' } })
   async confirmManualHold(
     @Param('holdId') holdId: string,
     @CurrentUser() employee: JwtPayload,
     @Headers('idempotency-key') idempotencyKey?: string,
     @Headers('if-match') ifMatch?: string,
     @Headers('x-correlation-id') correlationHeader?: string,
+    @Headers('x-doctor-slot-id') doctorSlotId?: string,
   ) {
     const result = await this.bookingSecurityService.confirmManualHold({
       holdId: requiredUuid(holdId, 'holdId'),
       employee,
+      doctorSlotId: doctorSlotId === undefined ? undefined : requiredUuid(doctorSlotId, 'X-Doctor-Slot-Id').toLowerCase(),
       idempotencyKey: requiredUuid(idempotencyKey, 'Idempotency-Key'),
       expectedVersion: requiredVersion(ifMatch, 'If-Match'),
       correlationId: this.traceContext.getCorrelationId() ?? (isUuid(correlationHeader) ? correlationHeader : randomUUID()),

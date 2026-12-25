@@ -13,7 +13,7 @@ import {
   type WorkspaceSection,
 } from '@/lib/api/clinic-workspace-home';
 
-type JournalOptions = {pilot:boolean; alternativeEnabled:boolean; auditEnabled:boolean};
+type JournalOptions = {pilot:boolean; alternativeEnabled:boolean;};
 type ViewState = 'idle' | 'loading' | 'ready' | 'session-missing' | 'session-error' | 'forbidden' | 'technical';
 
 export function workspaceActionHref(basePath: string, action: WorkspaceAction): string {

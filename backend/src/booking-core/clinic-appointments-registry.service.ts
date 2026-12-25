@@ -22,6 +22,9 @@ type CursorPayload = {
 };
 
 type RegistryRow = {
+  contact_name?: string | null;
+  contact_phone?: string | null;
+  contact_email?: string | null;
   appointment_id: string;
   appointment_version: number;
   appointment_status: string;
@@ -62,6 +65,7 @@ type DetailRow = {
 type DetailStatusCode = AppointmentRegistryItem['statusCode'] | 'UNKNOWN';
 
 export type AppointmentRegistryItem = {
+  contact?: { displayName: string | null; phone: string | null; email: string | null };
   subjectKind?:'GUEST';
   appointmentId: string;
   aggregateVersion: number;
@@ -108,12 +112,17 @@ export class ClinicAppointmentsRegistryService {
     bucket: AppointmentRegistryBucket;
     limit: number;
     cursor?: string;
+    includeContacts?: boolean;
   }): Promise<AppointmentRegistryResult> {
     return this.database.withTransaction(async (client) => {
       await client.query("SET LOCAL statement_timeout = '500ms'");
       if (!input.employee.clinicIds?.includes(input.clinicId)) throw DomainErrors.clinicScopeMismatch();
       await this.clinicAccess.assertAppointmentRegistryReadAccess(client, input.employee, input.clinicId, input.locationId);
       await this.assertLocationBelongsToClinic(client, input.clinicId, input.locationId);
+
+      if (input.includeContacts) {
+        await this.clinicAccess.assertPatientRegistryReadAccess(client, input.employee, input.clinicId, input.locationId);
+      }
 
       const serverNow = await this.dbNow(client);
       const cursor = input.cursor ? this.decodeCursor(input.cursor, input) : undefined;
@@ -127,7 +136,7 @@ export class ClinicAppointmentsRegistryService {
         clinicId: input.clinicId,
         locationId: input.locationId,
         serverNow: serverNow.date.toISOString(),
-        items: rows.map((row) => this.toItem(row)),
+        items: rows.map((row) => this.toItem(row, input.includeContacts)),
         nextCursor: hasMore && tail ? this.encodeCursor({
           v: 1,
           clinicId: input.clinicId,
@@ -230,7 +239,7 @@ export class ClinicAppointmentsRegistryService {
     });
   }
 
-  private query(client: PoolClient, input: { locationId: string; bucket: AppointmentRegistryBucket; limit: number }, snapshotAt: string, cursor?: CursorPayload) {
+  private query(client: PoolClient, input: { locationId: string; bucket: AppointmentRegistryBucket; limit: number; includeContacts?: boolean }, snapshotAt: string, cursor?: CursorPayload) {
     const history = input.bucket === 'history';
     const terminal = TERMINAL_STATUSES.map((_, index) => `$${index + 6}`).join(', ');
     return client.query<RegistryRow>(`
@@ -240,11 +249,17 @@ export class ClinicAppointmentsRegistryService {
              s.ends_at AS slot_ends_at,
              p.id AS pet_id,COALESCE(p.name,guest.pet_name,'Питомец гостя') AS pet_name,COALESCE(p.species,guest.pet_species,'UNKNOWN') AS pet_species,a.subject_kind,
              cs.display_name AS service_name, staff.display_name AS veterinarian_name
+             ${input.includeContacts ? `,
+               CASE WHEN a.subject_kind = 'GUEST' THEN guest.contact_name ELSE owner_identity.display_name END AS contact_name,
+               CASE WHEN a.subject_kind = 'GUEST' THEN guest.contact_phone ELSE owner_identity.phone_e164 END AS contact_phone,
+               owner_identity.email AS contact_email` : ''}
       FROM booking_schema.appointments a
       JOIN clinic_schema.appointment_slots s ON s.id = a.slot_id
       LEFT JOIN pet_schema.pets p ON p.id=a.pet_id
           LEFT JOIN booking_schema.guest_booking_contexts guest ON guest.id=a.guest_context_id
       LEFT JOIN clinic_schema.clinic_services cs ON cs.id = s.service_id
+      ${input.includeContacts ? `LEFT JOIN identity_schema.owner_identities owner_identity
+        ON a.subject_kind <> 'GUEST' AND owner_identity.user_id = a.owner_id` : ''}
       LEFT JOIN clinic_schema.clinic_staff staff
         ON staff.id = s.staff_id AND staff.clinic_location_id = s.clinic_location_id
       WHERE a.clinic_location_id = $1::uuid
@@ -288,12 +303,17 @@ export class ClinicAppointmentsRegistryService {
     return typeof value === 'string' && Number.isFinite(Date.parse(value));
   }
 
-  private toItem(row: RegistryRow): AppointmentRegistryItem {
+  private toItem(row: RegistryRow, includeContacts?: boolean): AppointmentRegistryItem {
     const status = this.publicStatus(row.appointment_status);
     return {
       ...(row.subject_kind==='GUEST'?{subjectKind:'GUEST' as const}:{}),
       appointmentId: row.appointment_id,
       aggregateVersion: row.appointment_version,
+      ...(includeContacts ? {contact: {
+        displayName: row.contact_name ?? null,
+        phone: row.contact_phone ?? null,
+        email: row.contact_email ?? null,
+      }} : {}),
       statusCode: status.code,
       statusLabel: status.label,
       slot: { startsAt: row.slot_starts_at.toISOString(), endsAt: row.slot_ends_at.toISOString() },

@@ -86,12 +86,13 @@ describe(`Clinic Queue HTTP authority matrix (${scopeProfile})`, () => {
     .get(`/v1/clinic/${clinicId}/locations/${locationId}/booking-queue${limit ? `?limit=${limit}` : ''}`)
     .set('Authorization', `Bearer ${await tokenFor(input)}`);
 
-  const confirm = async (input: Actor, idempotencyKey = randomUUID(), version: number | null = 1, holdId = IDS.hold) => {
+  const confirm = async (input: Actor, idempotencyKey = randomUUID(), version: number | null = 1, holdId = IDS.hold, doctorSlotId?: string) => {
     const command = request(app.getHttpServer())
       .post(`/v1/clinic/booking-holds/${holdId}/confirm`)
       .set('Authorization', `Bearer ${await tokenFor(input)}`)
       .set('Idempotency-Key', idempotencyKey)
       .set('X-Correlation-ID', randomUUID());
+    if (doctorSlotId) command.set('X-Doctor-Slot-Id', doctorSlotId);
     return version === null ? command : command.set('If-Match', String(version));
   };
 
@@ -319,6 +320,42 @@ describe(`Clinic Queue HTTP authority matrix (${scopeProfile})`, () => {
     expect(recovered.status).toBe(200);
     expect(recovered.body.items).toEqual([]);
     expect(await alternativeSnapshot(database)).toMatchObject({ state: 'ALTERNATIVE_PENDING', version: 3 });
+  });
+
+  it('offers only compatible doctors and confirms the selected slot atomically', async () => {
+    await database.query(`
+      INSERT INTO identity_schema.owner_identities (user_id, phone_e164, display_name, email)
+      VALUES ($1, '+79991112233', 'Нина', 'nina@example.test')
+    `, [IDS.owner]);
+    expect((await queue(allowed())).body.items[0].contact).toEqual({
+      displayName:'Нина', phone:'+79991112233', email:'nina@example.test',
+    });
+    const first = randomUUID(), second = randomUUID();
+    await database.query(`
+      INSERT INTO clinic_schema.clinic_staff (id,clinic_location_id,code,display_name,role)
+      VALUES ($1,$3,'D1','Врач 1','VETERINARIAN'), ($2,$3,'D2','Врач 2','VETERINARIAN')
+    `, [first,second,IDS.location]);
+    await database.query('UPDATE clinic_schema.appointment_slots SET staff_id=$1 WHERE id=$2',[first,IDS.slot]);
+    await database.query('UPDATE clinic_schema.appointment_slots SET staff_id=$1 WHERE id=$2',[second,IDS.alternativeSlot]);
+    expect((await queue(allowed())).body.items[0].doctorOptions).toEqual([{slotId:IDS.slot,displayName:'Врач 1'}]);
+    expect((await confirm(allowed(),randomUUID(),1,IDS.hold,IDS.alternativeSlot)).status).toBe(422);
+    await database.query(`
+      UPDATE clinic_schema.appointment_slots target SET starts_at=s.starts_at, ends_at=s.ends_at
+      FROM clinic_schema.appointment_slots s WHERE s.id=$1 AND target.id=$2
+    `,[IDS.slot,IDS.alternativeSlot]);
+    expect((await queue(allowed())).body.items[0].doctorOptions).toHaveLength(2);
+    const key=randomUUID();
+    const result=await confirm(allowed(),key,1,IDS.hold,IDS.alternativeSlot);
+    expect(result.status).toBe(200);
+    expect((await confirm(allowed(),key,1,IDS.hold,IDS.alternativeSlot)).body).toEqual(result.body);
+    expect((await confirm(allowed(),key,1,IDS.hold,IDS.slot)).status).toBe(409);
+    const state=await database.query(`
+      SELECT a.slot_id, h.slot_id AS held_slot, s.held_count, s.booked_count, target.booked_count AS booked
+      FROM booking_schema.booking_holds h JOIN booking_schema.appointments a ON a.hold_id=h.id
+      JOIN clinic_schema.appointment_slots target ON target.id=a.slot_id
+      JOIN clinic_schema.appointment_slots s ON s.id=$2 WHERE h.id=$1
+    `,[IDS.hold,IDS.slot]);
+    expect(state.rows).toEqual([{slot_id:IDS.alternativeSlot, held_slot:IDS.alternativeSlot, held_count:0, booked_count:0, booked:1}]);
   });
 
   it('removes confirmed and declined terminal holds from the next poll and preserves owner readback', async () => {

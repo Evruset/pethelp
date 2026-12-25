@@ -2,6 +2,8 @@ import type { ClinicSession } from '@/lib/auth/clinic-session';
 
 export type ManualConfirmationQueueItem = {
   subjectKind?:'GUEST';guestContact?:{displayName:string|null;phone:string|null;phoneVerified:false};
+  contact?: { displayName: string | null; phone: string | null; email: string | null };
+  doctorOptions?: Array<{ slotId: string; displayName: string }>;
   holdId: string;
   version: number;
   holdExpiresAt: string;

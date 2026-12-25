@@ -14,7 +14,7 @@ import {searchDay, searchDayAppointments, withoutSearchDay} from '@/lib/journal-
 import {WorkspaceAppointment} from './WorkspaceAppointment';
 import {AppointmentCard} from './ClinicAppointmentsRegistry';
 
-type Props = {pilot?:boolean; workspace?:ClinicWorkspaceHome; onScopeLoss?:()=>void; onDecision?:()=>void; clinicId:string; locationId:string; initialDay?:string; alternativeEnabled:boolean; auditEnabled:boolean; patientsEnabled:boolean};
+type Props = {pilot?:boolean; workspace?:ClinicWorkspaceHome; onScopeLoss?:()=>void; onDecision?:()=>void; clinicId:string; locationId:string; initialDay?:string; alternativeEnabled:boolean; patientsEnabled:boolean};
 
 export function ClinicBookingJournal(props:Props) {
   const effective=useEffectiveSession();
@@ -25,10 +25,11 @@ export function ClinicBookingJournal(props:Props) {
   return <ScopedJournal key={identity} {...props}/>;
 }
 
-function ScopedJournal({pilot,workspace,onScopeLoss,onDecision,clinicId,locationId,initialDay,alternativeEnabled,auditEnabled,patientsEnabled}:Props) {
+function ScopedJournal({pilot,workspace,onScopeLoss,onDecision,clinicId,locationId,initialDay,alternativeEnabled,patientsEnabled}:Props) {
   const effective=useEffectiveSession();
   const queueAllowed=effective.hasCapability('booking.queue.read');
   const registryAllowed=effective.hasCapability('appointment.registry.read');
+  const patientReadAllowed=effective.hasCapability('patient.admin.read');
   const canDecide=Boolean(effective.session?.roles.some(role=>role==='CLINIC_ADMIN'||role==='CLINIC_RECEPTIONIST'));
   const [search,setSearch]=useState('');
   const [standalone,setMetadata]=useState<ClinicWorkspaceHome|null>(null);
@@ -74,11 +75,11 @@ function ScopedJournal({pilot,workspace,onScopeLoss,onDecision,clinicId,location
     active.current?.abort();const controller=new AbortController();active.current=controller;
     setLoading(true);setAppointmentError(false);
     try{
-      const value=await loadJournalAppointments({clinicId,locationId,day,timezone,signal:controller.signal},more?appointments??undefined:undefined);
+      const value=await loadJournalAppointments({clinicId,locationId,day,timezone,includeContacts:embedded && patientReadAllowed,signal:controller.signal},more?appointments??undefined:undefined);
       if(!controller.signal.aborted&&alive.current)setAppointments(value);
     }catch(error){if(!controller.signal.aborted&&alive.current&&!accessError(error))setAppointmentError(true);}
     finally{if(active.current===controller){active.current=null;setLoading(false);}}
-  },[day,ready,registryAllowed,lost,clinicId,locationId,timezone,appointments,accessError]);
+  },[day,ready,registryAllowed,lost,clinicId,locationId,timezone,appointments,accessError,embedded,patientReadAllowed]);
   useEffect(()=>{setAppointments(null);void loadAppointments();return()=>active.current?.abort();
     // Snapshot updates must not restart the scan. Day/context/authoritative readback do.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -102,7 +103,7 @@ function ScopedJournal({pilot,workspace,onScopeLoss,onDecision,clinicId,location
     <ClinicQueueClientV2 clinicId={clinicId} locationId={locationId} initialQueue={queue}
       embedded priority={embedded} pilot={pilot} day={day} timezone={timezone} canDecide={canDecide}
       canInspectHold={effective.hasCapability('booking.hold.read')} canReplayHold={effective.hasCapability('booking.replay.read')}
-      canProposeAlternative={alternativeEnabled} canViewAudit={auditEnabled}
+      canProposeAlternative={alternativeEnabled}
       onAccessLost={loseAccess} onReadback={readback} onBusyChange={setBusy} onSelectDay={chooseDay}/>
   ) : queueError ? (
     <p role="alert">Заявки временно недоступны. <button type="button" onClick={()=>window.location.reload()}>Повторить</button></p>
@@ -174,7 +175,7 @@ function ScopedJournal({pilot,workspace,onScopeLoss,onDecision,clinicId,location
       {current?.items.length===0&&complete&&!appointmentError&&!loading&&<p className="vh-journal-empty">На выбранный день записей нет.</p>}
       {current&&<ul className="vh-journal-list">{matching.map(item=>embedded ?
         <WorkspaceAppointment key={item.appointmentId} item={item} clinicId={clinicId} locationId={locationId}
-          day={day} timezone={timezone} canReadPatient={patientsEnabled && effective.hasCapability('patient.admin.read')}
+          day={day} timezone={timezone} canReadPatient={patientsEnabled && patientReadAllowed}
           onAccessLost={loseAccess}/> :
         <AppointmentCard key={item.appointmentId} item={item} clinicId={clinicId} locationId={locationId} journalDay={day} timezone={timezone} patientsEnabled={patientsEnabled} />)}</ul>}
     </section>}

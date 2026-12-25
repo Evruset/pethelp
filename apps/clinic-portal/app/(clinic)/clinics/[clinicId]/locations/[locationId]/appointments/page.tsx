@@ -1,5 +1,5 @@
 import {ClinicBookingJournal} from '@/components/appointments/ClinicBookingJournal';
-import {isProductSurfaceEnabled,resolveMvpProductScope} from '@/lib/config/mvp-product-scope';
+import {isProductSurfaceEnabled} from '@/lib/config/mvp-product-scope';
 import {isJournalDay} from '@/lib/journal-day';
 import {isClinicWorkspaceHomeEnabled,isClinicPatientsRegistryEnabled} from '@/app/design-system/feature-flags';
 import { notFound } from 'next/navigation';
@@ -41,7 +41,7 @@ export default async function ClinicAppointmentsPage({ params,searchParams }: Pa
     if (!(hasCapability(effective, 'appointment.registry.read')||query.view!=='registry'&&isClinicWorkspaceHomeEnabled()&&hasCapability(effective,'booking.queue.read'))
       || !hasClinicScope(effective, clinicId, locationId)) return <State denied />;
     if(query.view==='registry'||!isClinicWorkspaceHomeEnabled())return <ClinicAppointmentsRegistry clinicId={clinicId} locationId={locationId} />;
-    return <ClinicBookingJournal clinicId={clinicId} locationId={locationId} initialDay={isJournalDay(query.day)?query.day:undefined} alternativeEnabled={isProductSurfaceEnabled('alternative-time')} auditEnabled={resolveMvpProductScope()==='LEGACY_COMPAT'} patientsEnabled={isClinicPatientsRegistryEnabled()} />;
+    return <ClinicBookingJournal clinicId={clinicId} locationId={locationId} initialDay={isJournalDay(query.day)?query.day:undefined} alternativeEnabled={isProductSurfaceEnabled('alternative-time')} patientsEnabled={isClinicPatientsRegistryEnabled()} />;
   } catch {
     return <State />;
   }

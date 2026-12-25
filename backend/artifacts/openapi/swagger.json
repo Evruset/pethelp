@@ -7529,6 +7529,15 @@
             }
           },
           {
+            "name": "X-Doctor-Slot-Id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
             "name": "X-Correlation-ID",
             "in": "header",
             "required": false,
@@ -8956,6 +8965,18 @@
             }
           },
           {
+            "name": "contacts",
+            "required": false,
+            "in": "query",
+            "description": "Include administrative contact fields with patient.admin.read.",
+            "schema": {
+              "enum": [
+                "yes"
+              ],
+              "type": "string"
+            }
+          },
+          {
             "name": "cursor",
             "required": false,
             "in": "query",
@@ -9109,6 +9130,28 @@
                             "properties": {
                               "displayName": {
                                 "type": "string"
+                              }
+                            }
+                          },
+                          "contact": {
+                            "type": "object",
+                            "required": [
+                              "displayName",
+                              "phone",
+                              "email"
+                            ],
+                            "properties": {
+                              "displayName": {
+                                "type": "string",
+                                "nullable": true
+                              },
+                              "phone": {
+                                "type": "string",
+                                "nullable": true
+                              },
+                              "email": {
+                                "type": "string",
+                                "nullable": true
                               }
                             }
                           }

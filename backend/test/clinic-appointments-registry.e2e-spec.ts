@@ -62,11 +62,12 @@ describe('Clinic appointments registry HTTP authority and cursor matrix', () => 
     clinicIds: [IDS.clinic],
     locationIds: [IDS.location],
   });
-  const registry = async (actor: Actor | null, input: { bucket?: string; limit?: string | number; cursor?: string; clinicId?: string; locationId?: string } = {}) => {
+  const registry = async (actor: Actor | null, input: { bucket?: string; limit?: string | number; cursor?: string; contacts?: string; clinicId?: string; locationId?: string } = {}) => {
     const query = new URLSearchParams();
     if (input.bucket !== undefined) query.set('bucket', input.bucket);
     if (input.limit !== undefined) query.set('limit', String(input.limit));
     if (input.cursor !== undefined) query.set('cursor', input.cursor);
+    if (input.contacts !== undefined) query.set('contacts', input.contacts);
     const call = request(app.getHttpServer()).get(`/v1/clinic/${input.clinicId ?? IDS.clinic}/locations/${input.locationId ?? IDS.location}/appointments?${query}`);
     return actor ? call.set('Authorization', `Bearer ${await tokenFor(actor)}`) : call;
   };
@@ -167,6 +168,23 @@ describe('Clinic appointments registry HTTP authority and cursor matrix', () => 
     for (const forbidden of ['ownerid', 'owners', 'clinicalsummary', 'diagnosis', 'prescription', 'payment', 'insurance', 'provider', 'audit', 'email', 'phone', 'holdid', 'createdat', 'updatedat']) {
       expect(serialized).not.toContain(forbidden);
     }
+  });
+
+  it('projects contacts only for an explicit authorized read', async () => {
+    await database.query(`
+      INSERT INTO identity_schema.owner_identities (user_id, phone_e164, display_name, email)
+      VALUES ($1, '+79991112233', 'Тестовый владелец', 'owner@example.test')
+    `, [IDS.owner]);
+    const page = await registry(allowed(), {bucket: 'history', contacts: 'yes'});
+    expect(page.status).toBe(200);
+    expect(page.body.items[0].contact).toEqual({
+      displayName: 'Тестовый владелец', phone: '+79991112233', email: 'owner@example.test',
+    });
+    const withoutContacts = await registry(allowed(), {bucket: 'history'});
+    expect(withoutContacts.body.items[0].contact).toBeUndefined();
+    const crossBranch = await registry(allowed(), {bucket: 'history', contacts: 'yes', locationId: IDS.otherLocation});
+    expect(crossBranch.status).toBe(403);
+    expect(crossBranch.body.items).toBeUndefined();
   });
 
   it('is side-effect free across repeated reads', async () => {

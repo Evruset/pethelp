@@ -1,6 +1,9 @@
 export type AppointmentBucket = 'upcoming' | 'history';
 
+export type AppointmentContact = {displayName: string | null; phone: string | null; email: string | null};
+
 export type ClinicAppointment = {
+  contact?: AppointmentContact;
   subjectKind?:'GUEST';
   appointmentId: string;
   aggregateVersion: number;
@@ -171,6 +174,11 @@ export function parseClinicAppointmentsSnapshot(
     const appointmentId = String(value.appointmentId);
     const veterinarian = display(value.veterinarian ?? null);
     if (veterinarian === undefined) throw new ClinicAppointmentsResponseError('malformed');
+    const contact = value.contact;
+    if (contact !== undefined && (!record(contact) ||
+      ![contact.displayName, contact.phone, contact.email].every(field => field === null || typeof field === 'string'))) {
+      throw new ClinicAppointmentsResponseError('malformed');
+    }
     if (ids.has(appointmentId)) throw new ClinicAppointmentsResponseError('malformed');
     ids.add(appointmentId);
     return {
@@ -182,6 +190,11 @@ export function parseClinicAppointmentsSnapshot(
       pet: { id:value.pet.id===null?null:String(value.pet.id), name: value.pet.name, speciesLabel: value.pet.speciesLabel },
       service: value.service === null ? null : { displayName: value.service.displayName as string },
       veterinarian,
+      ...(contact ? {contact: {
+        displayName: contact.displayName as string | null,
+        phone: contact.phone as string | null,
+        email: contact.email as string | null,
+      }} : {}),
     };
   });
 
@@ -200,10 +213,12 @@ export async function fetchClinicAppointments(input: {
   bucket: AppointmentBucket;
   limit: number;
   cursor?: string;
+  includeContacts?: boolean;
   signal: AbortSignal;
 }): Promise<ClinicAppointmentsSnapshot> {
   const query = new URLSearchParams({ bucket: input.bucket, limit: String(input.limit) });
   if (input.cursor) query.set('cursor', input.cursor);
+  if (input.includeContacts) query.set('contacts', 'yes');
   const response = await fetch(
     `/api/clinic/${encodeURIComponent(input.clinicId)}/locations/${encodeURIComponent(input.locationId)}/appointments?${query}`,
     { cache: 'no-store', signal: input.signal, headers: { Accept: 'application/json' } },

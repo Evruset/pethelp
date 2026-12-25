@@ -7,7 +7,6 @@ import {getAppointmentPreview, type AppointmentPreview} from '@/lib/api/clinic-a
 import {serviceDisplay, timezoneLabel} from '@/lib/product-display';
 import {appointmentStatus} from './ClinicAppointmentsRegistry';
 
-type Preview = 'appointment' | 'client';
 type Props = {
   item: ClinicAppointment;
   clinicId: string;
@@ -25,7 +24,7 @@ function interval(start: string, end: string, zone: string) {
 
 export function WorkspaceAppointment(props: Props) {
   const {item, timezone, canReadPatient} = props;
-  const [preview, setPreview] = useState<Preview | null>(null);
+  const [preview, setPreview] = useState(false);
   const status = appointmentStatus(item.statusCode);
   const clientAvailable = canReadPatient && Boolean(item.pet.id) && item.subjectKind !== 'GUEST';
   return <li>
@@ -39,26 +38,28 @@ export function WorkspaceAppointment(props: Props) {
         <strong>{serviceDisplay(item.service?.displayName ?? 'Услуга не указана').name}</strong>
         <span>{item.veterinarian?.displayName ?? 'Специалист не указан'}</span>
       </div>
+      {item.contact && <div className="desk-contact" aria-label="Контакты клиента">
+        <strong>{item.contact.displayName ?? 'Имя не указано'}</strong>
+        <span>{item.contact.phone ?? 'Телефон не указан'}</span>
+        <span>{item.contact.email ?? 'Почта не указана'}</span>
+      </div>}
       <div className="desk-actions">
-        <button type="button" aria-haspopup="dialog" onClick={() => setPreview('appointment')}>Открыть запись</button>
-        {clientAvailable && <button type="button" aria-haspopup="dialog" onClick={() => setPreview('client')}>Профиль клиента</button>}
+        <button type="button" aria-haspopup="dialog" onClick={() => setPreview(true)}>Открыть запись</button>
       </div>
     </article>
-    {preview && <VisitDialog {...props} preview={preview} canReadPatient={clientAvailable}
-      onSwitch={setPreview} onClose={() => setPreview(null)}/>}
+    {preview && <VisitDialog {...props} canReadPatient={clientAvailable} onClose={() => setPreview(false)}/>}
   </li>;
 }
 
-function VisitDialog({item, clinicId, locationId, day, preview, canReadPatient, onSwitch, onClose, onAccessLost}:
-  Props & {preview: Preview; onSwitch: (next: Preview) => void; onClose: () => void}) {
+function VisitDialog({item, clinicId, locationId, day, canReadPatient, onClose, onAccessLost}:
+  Props & {onClose: () => void}) {
   const heading = useRef<HTMLHeadingElement>(null);
   const [detail, setDetail] = useState<AppointmentPreview | null>(null);
   const [error, setError] = useState('');
   const [attempt, setAttempt] = useState(0);
-  const client = preview === 'client';
   const title = `desk-preview-${item.appointmentId}`;
   const base = `/clinics/${encodeURIComponent(clinicId)}/locations/${encodeURIComponent(locationId)}`;
-  useEffect(() => { heading.current?.focus(); }, [preview]);
+  useEffect(() => { heading.current?.focus(); }, []);
   useEffect(() => {
     const controller = new AbortController();
     const {signal} = controller;
@@ -85,38 +86,35 @@ function VisitDialog({item, clinicId, locationId, day, preview, canReadPatient, 
 
   return <QueueDialog labelledBy={title} onClose={onClose} className="desk-modal">
     <header>
-      <h2 id={title} tabIndex={-1} ref={heading}>{client ? 'Профиль клиента' : 'Карточка записи'}</h2>
+      <h2 id={title} tabIndex={-1} ref={heading}>Карточка записи</h2>
       <button type="button" onClick={onClose} aria-label="Закрыть">×</button>
     </header>
     {error ? <p role="alert">{error} <button type="button" onClick={() => setAttempt(value => value + 1)}>Повторить</button></p>
       : !detail ? <p role="status">Загружаем данные…</p> : <>
-        {client && (!canReadPatient || !detail.client) ? <p role="alert">Профиль клиента недоступен.</p> : client ? <dl>
-          <div><dt>Питомец</dt><dd>{detail.pet.displayName}</dd></div>
-          <div><dt>Вид и порода</dt><dd>{[detail.pet.speciesLabel,detail.client?.breed].filter(Boolean).join(' · ')}</dd></div>
-          <div><dt>Владелец</dt><dd>{detail.client?.ownerName ?? 'Имя не указано'}</dd></div>
-          {detail.client?.phoneLast4 && <div><dt>Телефон</dt><dd>••• ••• {detail.client.phoneLast4}</dd></div>}
-        </dl> : <dl>
+        <dl>
           <div><dt>Дата и время</dt><dd>
             {new Intl.DateTimeFormat('ru-RU', {dateStyle:'long', timeZone:detail.schedule.timezone}).format(new Date(detail.schedule.startsAt))}
             {' · '}{interval(detail.schedule.startsAt, detail.schedule.endsAt, detail.schedule.timezone)} · {timezoneLabel(detail.schedule.timezone)}
           </dd></div>
           <div><dt>Статус</dt><dd>{appointmentStatus(detail.statusCode).label}</dd></div>
           <div><dt>Питомец</dt><dd>{detail.pet.displayName} · {detail.pet.speciesLabel}</dd></div>
+          {(item.contact || detail.client) && <>
+            <div><dt>{item.subjectKind === 'GUEST' ? 'Контактное лицо' : 'Владелец'}</dt><dd>{item.contact?.displayName ?? detail.client?.ownerName ?? 'Не указано'}</dd></div>
+            <div><dt>Телефон</dt><dd>{item.contact?.phone ?? (detail.client?.phoneLast4 ? `••• ••• ${detail.client.phoneLast4}` : 'Не указан')}</dd></div>
+            <div><dt>Почта</dt><dd>{item.contact?.email ?? 'Не указана'}</dd></div>
+          </>}
           <div><dt>Услуга</dt><dd>{serviceDisplay(detail.service ?? 'Не указана').name}</dd></div>
           <div><dt>Специалист</dt><dd>{detail.veterinarian ?? 'Не указан'}</dd></div>
           {detail.resource && <div><dt>Кабинет</dt><dd>{detail.resource}</dd></div>}
-        </dl>}
+        </dl>
         <footer className="desk-actions">
-          {client && canReadPatient && detail.client && detail.pet.id &&
+          {canReadPatient && detail.client && detail.pet.id &&
             <a target="_blank" rel="noopener noreferrer" href={`${base}/patients/${encodeURIComponent(detail.pet.id)}`}>
               Открыть полную карточку <span aria-hidden="true">↗</span><span className="sr-only"> в новой вкладке</span>
             </a>}
-          {!client && <a target="_blank" rel="noopener noreferrer" href={`${base}/appointments/${encodeURIComponent(item.appointmentId)}?day=${day}`}>
+          <a target="_blank" rel="noopener noreferrer" href={`${base}/appointments/${encodeURIComponent(item.appointmentId)}?day=${day}`}>
             Управление записью <span aria-hidden="true">↗</span><span className="sr-only"> в новой вкладке</span>
-          </a>}
-          {canReadPatient && (client || detail.client) && <button type="button" onClick={() => onSwitch(client ? 'appointment' : 'client')}>
-            {client ? 'К записи' : 'Профиль клиента'}
-          </button>}
+          </a>
         </footer>
       </>}
   </QueueDialog>;

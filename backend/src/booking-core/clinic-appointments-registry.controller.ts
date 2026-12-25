@@ -50,6 +50,7 @@ export class ClinicAppointmentsRegistryController {
   @ApiQuery({ name: 'bucket', required: true, enum: ['upcoming', 'history'] })
   @ApiQuery({ name: 'limit', required: false, schema: { type: 'integer', minimum: 1, maximum: 100, default: 50 } })
   @ApiQuery({ name: 'cursor', required: false, schema: { type: 'string' } })
+  @ApiQuery({ name: 'contacts', required: false, enum: ['yes'], description: 'Include administrative contact fields with patient.admin.read.' })
   @ApiOkResponse({ description: 'Stable cursor page from a PostgreSQL-owned snapshot boundary.', schema: {
     type: 'object', required: ['clinicId', 'locationId', 'serverNow', 'items', 'nextCursor'], properties: {
       clinicId: { type: 'string', format: 'uuid' }, locationId: { type: 'string', format: 'uuid' }, serverNow: { type: 'string', format: 'date-time' },
@@ -61,6 +62,10 @@ export class ClinicAppointmentsRegistryController {
         pet: { type: 'object', required: ['id', 'name', 'speciesLabel'], properties: { id: { type: 'string', format: 'uuid' }, name: { type: 'string' }, speciesLabel: { type: 'string' } } },
         service: { type: 'object', nullable: true, required: ['displayName'], properties: { displayName: { type: 'string' } } },
         veterinarian: { type: 'object', nullable: true, required: ['displayName'], properties: { displayName: { type: 'string' } } },
+        contact: { type: 'object', required: ['displayName', 'phone', 'email'], properties: {
+          displayName: { type: 'string', nullable: true }, phone: { type: 'string', nullable: true },
+          email: { type: 'string', nullable: true },
+        } },
       } } },
     },
   } })
@@ -74,6 +79,7 @@ export class ClinicAppointmentsRegistryController {
     @Query('bucket') bucket: string | undefined,
     @Query('limit') limit: string | undefined,
     @Query('cursor') cursor: string | undefined,
+    @Query('contacts') contacts: string | undefined,
     @CurrentUser() employee: JwtPayload,
   ) {
     if (!isClinicAppointmentsRegistryEnabled()) {
@@ -86,6 +92,7 @@ export class ClinicAppointmentsRegistryController {
       bucket: bucketOrThrow(bucket),
       limit: limitOrThrow(limit),
       cursor,
+      includeContacts: contacts === 'yes',
     });
   }
 

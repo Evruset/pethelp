@@ -36,7 +36,13 @@ test.beforeAll(async()=>{server=createServer(async(req,res)=>{const u=new URL(re
      service:{displayName:'Консультация'},veterinarian:{displayName:'Анна Петрова'},resource:null,
    });
  }
- if(u.pathname.endsWith('/appointments')){if(mode==='error')return json(res,503,{code:'BACKEND_UNAVAILABLE'});return json(res,200,{clinicId,locationId,serverNow:at,nextCursor:null,items:mode==='empty'?[]:u.searchParams.get('bucket')==='history'?[appointment(cancelledId,'CANCELLED')]:confirmed?[appointment(holdId)]:[]});}
+ if(u.pathname.endsWith('/appointments')){
+   if(mode==='error')return json(res,503,{code:'BACKEND_UNAVAILABLE'});
+   const items=mode==='empty'?[]:u.searchParams.get('bucket')==='history'?[appointment(cancelledId,'CANCELLED')]:confirmed?[appointment(holdId)]:[];
+   const contacts=u.searchParams.get('contacts')==='yes' && mode==='desk-patients';
+   return json(res,200,{clinicId,locationId,serverNow:at,nextCursor:null,items:contacts
+     ? items.map(item=>({...item,contact:{displayName:'Нина',phone:'+79991112233',email:'nina@example.test'}})) : items});
+ }
  if(u.pathname.endsWith('/confirm')||u.pathname.endsWith('/decline')){commands++;expect(req.headers['if-match']).toBe('4');expect(req.headers['idempotency-key']).toMatch(/^[a-f0-9-]{36}$/);if(mode==='conflict')return json(res,409,{code:'HOLD_VERSION_CONFLICT'});if(mode==='command-denied')return json(res,403,{code:'LOCATION_SCOPE_DENIED'});confirmed=u.pathname.endsWith('/confirm');declined=!confirmed;return json(res,200,{status:confirmed?'CONFIRMED':'DECLINED'});}
  return json(res,404,{code:'NOT_FOUND'});
  });await new Promise<void>(r=>server.listen(3212,'127.0.0.1',r));});
@@ -185,7 +191,10 @@ test('workspace opens a scoped visit and limited customer preview, full card in 
   const row=page.locator('.desk-visit');
   const open=row.getByRole('button',{name:'Открыть запись'});
   const client=row.getByRole('button',{name:'Профиль клиента'});
-  await expect(client).toBeVisible();
+  await expect(client).toHaveCount(0);
+  await expect(row).toContainText('Нина');
+  await expect(row).toContainText('+79991112233');
+  await expect(row).toContainText('nina@example.test');
   expect(detailReads).toBe(0);
   const response = page.waitForResponse(r => r.url().endsWith(`/appointments/${cancelledId}?view=preview`));
   await open.click();
@@ -196,10 +205,10 @@ test('workspace opens a scoped visit and limited customer preview, full card in 
   await expect(popup.getByRole('heading',{name:'Карточка записи'})).toBeFocused();
   await expect(popup).toContainText('Анна Петрова');
   await expect(popup).toContainText('12:00–12:30');
-  await popup.getByRole('button',{name:'Профиль клиента'}).click();
+  await expect(popup.getByRole('button',{name:'Профиль клиента'})).toHaveCount(0);
   await expect(popup).toContainText('Нина');
-  await expect(popup).not.toContainText('+79991112233');
-  await expect(popup).not.toContainText('Анна Петрова');
+  await expect(popup).toContainText('+79991112233');
+  await expect(popup).toContainText('nina@example.test');
   expect(detailReads).toBe(1);
   const full=popup.getByRole('link',{name:/Открыть полную карточку/});
   await expect(full).toHaveAttribute('rel','noopener noreferrer');
@@ -209,12 +218,12 @@ test('workspace opens a scoped visit and limited customer preview, full card in 
   await expect(page).toHaveURL(home);
   await page.keyboard.press('Escape');
   await expect(open).toBeFocused();
-  await client.click();
-  await expect(popup).toContainText('Сибирская');
+  await open.click();
+  await expect(popup).toContainText('nina@example.test');
   await page.setViewportSize({width:390,height:844});
   await capture(page,'workspace-client-390');
   await popup.getByRole('button',{name:'Закрыть'}).click();
-  await expect(client).toBeFocused();
+  await expect(open).toBeFocused();
   readDenied=true;
   await open.click();
   await expect(page.locator('.vh-workspace-feedback[role=alert]')).toContainText('Нет доступа');
