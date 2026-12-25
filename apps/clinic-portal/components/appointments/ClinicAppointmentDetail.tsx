@@ -133,7 +133,7 @@ function ScopedAppointmentDetail({ clinicId, locationId, appointmentId, journalD
                 <dl className="mt-5 grid gap-5 sm:grid-cols-2">
                   <Fact label="Часовой пояс" value={timezoneLabel(detail.schedule.timezone)} /><Fact label="Дата" value={date(detail.schedule.startsAt,detail.schedule.timezone)} />
                   <Fact label="Время" value={`${time(detail.schedule.startsAt,detail.schedule.timezone)}–${time(detail.schedule.endsAt,detail.schedule.timezone)}`} />
-                  <Fact label="Источник" value={detail.schedule.sourceLabel} />
+                  <Fact label="Источник окна" value={detail.schedule.sourceLabel} />
                   <Fact label="Услуга" value={detail.service?.displayName ? serviceDisplay(detail.service.displayName).name : 'Не указана'} />
                   <Fact label="Ветеринар" value={detail.veterinarian?.displayName ?? 'Не указан'} />
                   <Fact label="Кабинет или ресурс" value={detail.resource?.displayName ?? 'Не указан'} />
