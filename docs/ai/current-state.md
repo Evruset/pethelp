@@ -3608,3 +3608,7 @@ Batch stop: exactly three checkpoints were processed (T085 continuation, T140, T
 ## 2026-12-24 · Vetora booking UI evidence · PARTIAL
 
 [Local evidence and verification](../analysis/aggregator-crm-ui/README.md) covers 21 Chromium scenarios, 148 screenshots, 50 correlated POSTs, 11 synthetic bookings and 8 appointments. The adjacent product worktree supplied all three interfaces and the live local NestJS backend. Manual no-show was checked on either side of the ten-minute threshold with unchanged database time. The app and website reflected the clinic decision. Evidence replay and browser link checks passed. Observed issues include a stale proposal notice after cancellation, confusing slot-source and contact labels, and optional-module 404 responses. This is not external OTP, clinical completion, live booking, device or human acceptance evidence. No production changes or Jira transition.
+
+## 2026-12-25 · Aggregator and CRM follow-up · PARTIAL
+
+[Issue register, local checks and timing](../analysis/aggregator-crm-issues.md) tracks GitHub #94–102. Local changes address #94–99 across both worktrees. 151 focused checks passed, including disabled registry and labelled UTC fallback. The original 21-scenario capture was verified separately. Release-build latency, intermittent HTTP responses, branch-timezone boundaries and a fresh integrated UI run remain open.

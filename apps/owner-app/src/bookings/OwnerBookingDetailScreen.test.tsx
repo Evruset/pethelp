@@ -32,17 +32,20 @@ it('dismisses cancellation after the server deadline even on a skewed device clo
 
 it('reads by identifier, confirms destructive action, and renders only authoritative CANCELLED readback', async () => {
   jest.spyOn(ownerBookingDetailApi,'read').mockResolvedValueOnce(item).mockResolvedValueOnce({ ...item, bucket:'HISTORY', presentation:{label:'Запись отменена',description:'Запись отменена.',tone:'neutral'}, actions:{canCancel:false}, cancellation:{...item.cancellation,canCancel:false}, version:3 });
-  jest.spyOn(ownerBookingDetailApi,'cancel').mockResolvedValue(undefined);
+  let accept!: () => void;
+  const pending = new Promise<void>(resolve => { accept = resolve; });
+  jest.spyOn(ownerBookingDetailApi,'cancel').mockReturnValue(pending);
   const view=await render(<OwnerBookingDetailScreen bookingId={id} onBack={jest.fn()}/>,{wrapper});
   await waitFor(() => expect(view.getByText('Запись подтверждена')).toBeTruthy()); await act(async () => fireEvent.press(view.getByText('Отменить запись')));
-  expect(view.getByText('Отменить запись?')).toBeTruthy(); fireEvent.press(view.getByText('Да, отменить'));
+  expect(view.getByText('Отменить запись?')).toBeTruthy(); await fireEvent.press(view.getByText('Да, отменить'));
   expect(view.queryByText('Запись отменена')).toBeNull();
+  await act(async () => { accept(); await pending; });
   await waitFor(() => expect(view.getByText('Запись отменена')).toBeTruthy()); expect(ownerBookingDetailApi.cancel).toHaveBeenCalledTimes(1); expect(view.queryByText('Отменить запись')).toBeNull();
 });
 
 it('refreshes stale state and never fabricates cancellation on conflict', async () => {
   jest.spyOn(ownerBookingDetailApi,'read').mockResolvedValue(item);
   jest.spyOn(ownerBookingDetailApi,'cancel').mockRejectedValue(new ApiError('CONFLICT','stale',409));
-  const view=await render(<OwnerBookingDetailScreen bookingId={id} onBack={jest.fn()}/>,{wrapper}); await waitFor(() => expect(view.getByText('Запись подтверждена')).toBeTruthy()); await act(async () => fireEvent.press(view.getByText('Отменить запись'))); fireEvent.press(view.getByText('Да, отменить'));
+  const view=await render(<OwnerBookingDetailScreen bookingId={id} onBack={jest.fn()}/>,{wrapper}); await waitFor(() => expect(view.getByText('Запись подтверждена')).toBeTruthy()); await act(async () => fireEvent.press(view.getByText('Отменить запись'))); await fireEvent.press(view.getByText('Да, отменить'));
   await waitFor(() => expect(view.getByText('Запись уже изменилась')).toBeTruthy()); expect(view.queryByText('Запись отменена')).toBeNull(); await waitFor(()=>expect(ownerBookingDetailApi.read).toHaveBeenCalledTimes(2));
 });
