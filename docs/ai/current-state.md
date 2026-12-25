@@ -2893,3 +2893,11 @@ IMPLEMENTED on the local preview. [Role directory](../../dev/vetora-local-previe
 ## 2026-12-25 — Local reconciliation of Vetora and CRM
 
 The second parents preserve the reconcile snapshots including alternative Owner, clinic and backend behavior. The active applications retain the main contracts, including the FIFO decision guard and its matching queue and the existing 1719850000000 scheduling migration. [Issue register and timings](../analysis/aggregator-crm-issues.md) and the adjacent file checksums describe the source worktrees at df37a05c, not acceptance evidence for the merged application. No change to Jira or sign-off.
+
+## 2026-12-25 — VM release automation
+
+Machine state IMPLEMENTED for the [VM workflow](../../.github/workflows/vm.yml) and [single-host runbook with RU offers](../../deploy/vm/README.md). Manual main-only staging/production selection, checked images delivered over pinned SSH, persistent PostgreSQL and private document volumes. No repository secrets configured, no GitHub run, no real VM or deployment, no Pilot or Go-Live approval.
+
+Local x86-64 Docker Compose 2.29.7 validation used a separate vethelpvmcheck project and generated credentials. Four images built. Fresh PostgreSQL 16 recorded 83 migrations and 83 checksums. Verified the runtime role lacks superuser, role/database creation, database CREATE and migration-table INSERT. Verified protected document storage. Initial install, repeat rollout and changed-tag recovery passed six HTTP probes each. Stopped PostgreSQL blocked the upgrade before replacement. Injected post-start probe failure stopped all three applications, kept PostgreSQL and left the successful release marker unchanged. Backup archive listings checked, restore not exercised. Test project removed. Catalog tests 6 passed, routing checks 21 passed, actionlint and shell syntax passed. Independent static re-review closed the data-loss, failed-probe and role findings.
+
+Pending external validation includes GitHub environment protection, SSH/TLS, off-host backups and restoration, real session issuance, production OTP delivery, service permissions across full user journeys and load testing. Production OTP delivery currently fails closed. No external provider or production data used.

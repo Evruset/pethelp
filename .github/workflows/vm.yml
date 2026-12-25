@@ -1,0 +1,105 @@
+name: VM release
+
+on:
+  pull_request:
+    paths:
+      - .github/workflows/vm.yml
+      - deploy/vm/**
+      - backend/**
+      - apps/clinic-portal/**
+      - apps/vetora-web/**
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/vm.yml
+      - deploy/vm/**
+      - backend/**
+      - apps/clinic-portal/**
+      - apps/vetora-web/**
+  workflow_dispatch:
+    inputs:
+      target:
+        description: Target VM (requires protected GitHub environment)
+        type: choice
+        required: true
+        options: [check-only, vm-staging, vm-production]
+
+permissions:
+  contents: read
+
+env:
+  RELEASE: ${{ github.sha }}-${{ github.run_id }}-${{ github.run_attempt }}
+
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Verify scripts and catalog
+        run: |
+          for file in deploy/vm/*.sh; do bash -n "$file"; done
+          node --test apps/vetora-web/public-catalog.test.mjs
+      - name: Build release images
+        run: bash deploy/vm/build.sh
+      - name: Exercise installation and upgrade with synthetic secrets
+        env:
+          COMPOSE_PROJECT_NAME: vethelpci
+        run: |
+          base="$RUNNER_TEMP/vm"
+          mkdir -p "$base/releases/$RELEASE"
+          cp deploy/vm/{compose.yml,init.sql,runtime.sql,rollout.sh,smoke.sh} "$base/releases/$RELEASE/"
+          (cd "$base" && bash "$GITHUB_WORKSPACE/deploy/vm/init-env.sh" https://ci.example.org)
+          cd "$base/releases/$RELEASE"
+          trap 'docker compose --env-file "$base/vm.env" down -v' EXIT
+          bash rollout.sh
+          bash rollout.sh
+          test "$(cat "$base/current")" = "$RELEASE"
+          docker compose --env-file "$base/vm.env" stop postgres
+          if bash rollout.sh; then
+            echo "Unexpected success without the existing database" >&2
+            exit 1
+          fi
+          test -z "$(docker compose --env-file "$base/vm.env" ps -q postgres)"
+      - name: Package only the tested images and release files
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && (inputs.target == 'vm-staging' || inputs.target == 'vm-production')
+        run: |
+          docker save -o images.tar vethelp/{backend,portal,web,migrations}:"$RELEASE"
+          tar -czf release.tar.gz images.tar -C deploy/vm compose.yml init.sql runtime.sql rollout.sh smoke.sh
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && (inputs.target == 'vm-staging' || inputs.target == 'vm-production')
+        with:
+          name: vm-${{ env.RELEASE }}
+          path: release.tar.gz
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+
+  deploy:
+    needs: verify
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && (inputs.target == 'vm-staging' || inputs.target == 'vm-production')
+    environment: ${{ inputs.target }}
+    concurrency:
+      group: vethelp-${{ inputs.target }}
+      cancel-in-progress: false
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: vm-${{ env.RELEASE }}
+      - name: Transfer via pinned SSH and deploy under host lock
+        env:
+          VM_USER: ${{ vars.VM_USER }}
+          VM_HOST: ${{ vars.VM_HOST }}
+          VM_KEY: ${{ secrets.VM_KEY }}
+          VM_KNOWN_HOSTS: ${{ secrets.VM_KNOWN_HOSTS }}
+        run: bash deploy/vm/send.sh

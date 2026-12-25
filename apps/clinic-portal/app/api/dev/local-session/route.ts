@@ -7,7 +7,7 @@ import { CLINIC_SESSION_COOKIE, createClinicSessionToken, type ClinicSession } f
 import { getEffectiveSession } from '@/lib/auth/effective-session';
 import { isDevLocalSessionEnabled } from '@/lib/auth/local-session-policy';
 
-export function startPath(session: ClinicSession): string {
+function startPath(session: ClinicSession): string {
   const base = `/clinics/${session.clinicIds[0]}/locations/${session.locationIds[0]}`;
   const hasAdministrativeRole =
     session.roles.includes('CLINIC_RECEPTIONIST') ||

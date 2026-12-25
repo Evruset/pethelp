@@ -19,6 +19,7 @@ services:
     environment:
       POSTGRES_DB: vethelp
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?missing admin password}
+      MIGRATION_PASSWORD: ${MIGRATION_PASSWORD:?missing migration password}
       APP_PASSWORD: ${APP_PASSWORD:?missing application password}
     volumes:
       - pgdata:/var/lib/postgresql/data
@@ -32,7 +33,7 @@ services:
     image: vethelp/migrations:${RELEASE:?missing release}
     profiles: [maintenance]
     environment:
-      DATABASE_URL: &url postgres://vethelp:${APP_PASSWORD:?missing application password}@postgres:5432/vethelp
+      DATABASE_URL: postgres://vethelp:${MIGRATION_PASSWORD:?missing migration password}@postgres:5432/vethelp
     networks: [database]
     depends_on:
       postgres:
@@ -48,7 +49,7 @@ services:
     ports: ["127.0.0.1:13000:3000"]
     volumes: [documents:/documents]
     environment:
-      DATABASE_URL: *url
+      DATABASE_URL: postgres://vethelp_runtime:${APP_PASSWORD:?missing application password}@postgres:5432/vethelp
       PET_DOCUMENT_STORAGE_DIR: /documents
       JWT_SECRET: ${JWT_SECRET:?missing JWT secret}
       JWT_ISSUER: vethelp
