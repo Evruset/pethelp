@@ -156,6 +156,7 @@ export function createVetoraServer({ catalogOrigin, demo = false, reference = fa
 }
 
 if (process.argv[1] && import.meta.url === new URL(process.argv[1], 'file:').href) {
+  const host = process.env.VETORA_WEB_HOST ?? '127.0.0.1';
   const port = Number(process.env.VETORA_WEB_PORT ?? 8175);
   const previewFile = process.env.VETORA_LOCAL_PREVIEW_PROFILES;
   const preview = previewFile ? JSON.parse(await readFile(previewFile,'utf8')) : undefined;
@@ -163,7 +164,7 @@ if (process.argv[1] && import.meta.url === new URL(process.argv[1], 'file:').hre
     catalogOrigin: process.env.VETORA_CATALOG_ORIGIN,
     preview,
     demo: process.env.VETORA_DEMO_CATALOG === 'true',
-  }).listen(port, '127.0.0.1', () => {
-    console.log(`Vetora → http://127.0.0.1:${port}/`);
+  }).listen(port, host, () => {
+    console.log(`Vetora → http://${host}:${port}/`);
   });
 }

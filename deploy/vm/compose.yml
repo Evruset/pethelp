@@ -1,0 +1,111 @@
+x-app: &app
+  restart: unless-stopped
+  init: true
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: [ALL]
+  logging:
+    driver: local
+
+x-probe: &probe
+  interval: 10s
+  timeout: 5s
+  retries: 8
+  start_period: 15s
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: vethelp
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?missing admin password}
+      APP_PASSWORD: ${APP_PASSWORD:?missing application password}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./init.sql:/docker-entrypoint-initdb.d/01-vethelp.sql:ro
+    networks: [database]
+    healthcheck:
+      <<: *probe
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres -d vethelp"]
+
+  migrations:
+    image: vethelp/migrations:${RELEASE:?missing release}
+    profiles: [maintenance]
+    environment:
+      DATABASE_URL: &url postgres://vethelp:${APP_PASSWORD:?missing application password}@postgres:5432/vethelp
+    networks: [database]
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  backend:
+    <<: *app
+    image: vethelp/backend:${RELEASE:?missing release}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks: [database, default]
+    ports: ["127.0.0.1:13000:3000"]
+    volumes: [documents:/documents]
+    environment:
+      DATABASE_URL: *url
+      PET_DOCUMENT_STORAGE_DIR: /documents
+      JWT_SECRET: ${JWT_SECRET:?missing JWT secret}
+      JWT_ISSUER: vethelp
+      JWT_AUDIENCE: vethelp-api
+      AUTH_OTP_PEPPER: ${AUTH_OTP_PEPPER:?missing OTP pepper}
+      AUTH_OTP_ANTI_FRAUD_PEPPER: ${AUTH_OTP_ANTI_FRAUD_PEPPER:?missing anti-fraud pepper}
+      OWNER_PET_IDEMPOTENCY_HMAC_KEY: ${OWNER_PET_IDEMPOTENCY_HMAC_KEY:?missing idempotency key}
+      WORKER_SERVICE_TOKEN: ${WORKER_SERVICE_TOKEN:?missing worker token}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:?missing HTTPS origins}
+      MVP_SCOPE_PROFILE: PILOT_V1
+      SWAGGER_ENABLED: "false"
+      FEATURE_EMERGENCY_OPS: "false"
+      FEATURE_MIS_INTEGRATION: "false"
+      FEATURE_ONLINE_PAYMENTS: "false"
+      WORKERS_ENABLED: "false"
+      HOLD_EXPIRATION_ENABLED: "true"
+    healthcheck:
+      <<: *probe
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:3000/v1/health').then(r=>r.json()).then(h=>process.exit(h.status==='ok' && h.profile==='PILOT_V1' && Object.values(h.optionalCapabilities).every(v=>v==='DISABLED') ? 0 : 1))"
+
+  portal:
+    <<: *app
+    image: vethelp/portal:${RELEASE:?missing release}
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports: ["127.0.0.1:13001:3000"]
+    environment:
+      VETHELP_API_BASE_URL: http://backend:3000
+      VETHELP_CLINIC_JWT_SECRET: ${JWT_SECRET:?missing JWT secret}
+      VETHELP_ALLOW_DEV_SESSION: "false"
+      MVP_SCOPE_PROFILE: PILOT_V1
+    healthcheck:
+      <<: *probe
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/forbidden').then(r=>process.exit(r.status===200?0:1))"]
+
+  web:
+    <<: *app
+    image: vethelp/web:${RELEASE:?missing release}
+    depends_on:
+      backend:
+        condition: service_healthy
+    ports: ["127.0.0.1:18175:8175"]
+    environment:
+      VETORA_WEB_HOST: 0.0.0.0
+      VETORA_CATALOG_ORIGIN: http://backend:3000
+    healthcheck:
+      <<: *probe
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8175/').then(r=>process.exit(r.status===200?0:1))"]
+
+networks:
+  database:
+    internal: true
+volumes:
+  pgdata:
+  documents:
