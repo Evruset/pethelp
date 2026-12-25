@@ -12,6 +12,24 @@ const wrapper = ({ children }: { children: React.ReactNode }) => <QueryClientPro
 beforeAll(() => Object.defineProperty(globalThis, 'crypto', { configurable: true, value: { randomUUID: () => '22222222-2222-4222-8222-222222222222' } }));
 afterEach(() => jest.restoreAllMocks());
 
+it('dismisses cancellation after the server deadline even on a skewed device clock', async () => {
+  jest.useFakeTimers();
+  try {
+    jest.spyOn(ownerBookingDetailApi,'read').mockResolvedValue({...item,state:'CONFIRMED',serverNow:'2026-09-20T07:59:55.000Z',
+      cancellation:{...item.cancellation,cancellationDeadlineAt:'2026-09-20T08:00:00.000Z'}});
+    const cancel=jest.spyOn(ownerBookingDetailApi,'cancel').mockResolvedValue(undefined);
+    const view=await render(<OwnerBookingDetailScreen bookingId={id} onBack={jest.fn()}/>,{wrapper});
+    await fireEvent.press(await view.findByText('Отменить запись'));
+    expect(view.getByText('Да, отменить')).toBeTruthy();
+    await act(async()=>{jest.advanceTimersByTime(5001);});
+    expect(view.queryByText('Да, отменить')).toBeNull();
+    expect(view.queryByText('Отменить запись')).toBeNull();
+    expect(view.getByText(/Срок самостоятельной отмены прошёл/)).toBeTruthy();
+    expect(cancel).not.toHaveBeenCalled();
+    await view.unmount();
+  } finally {jest.useRealTimers();}
+});
+
 it('reads by identifier, confirms destructive action, and renders only authoritative CANCELLED readback', async () => {
   jest.spyOn(ownerBookingDetailApi,'read').mockResolvedValueOnce(item).mockResolvedValueOnce({ ...item, bucket:'HISTORY', presentation:{label:'Запись отменена',description:'Запись отменена.',tone:'neutral'}, actions:{canCancel:false}, cancellation:{...item.cancellation,canCancel:false}, version:3 });
   jest.spyOn(ownerBookingDetailApi,'cancel').mockResolvedValue(undefined);

@@ -1,4 +1,5 @@
-import { useRef, useState } from 'react';
+import { useCancellationDeadline } from './useCancellationDeadline';
+import { useEffect, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Platform, ScrollView, Text, View, useWindowDimensions } from 'react-native';
 
@@ -28,7 +29,14 @@ export function OwnerBookingDetailScreen({ bookingId, onBack }: { bookingId: str
     queryFn: ({ signal }) => ownerBookingDetailApi.read(session!.opaqueCredential, bookingId, signal),
   });
 
+  const deadlinePassed = useCancellationDeadline(query.data, query.dataUpdatedAt);
+  const expired = deadlinePassed();
+  const canCancel = Boolean(query.data?.actions.canCancel && !expired);
+  useEffect(() => {
+    if (!canCancel && !cancelling) setConfirming(false);
+  }, [canCancel, cancelling]);
   const cancel = async () => {
+    if (deadlinePassed()) { setConfirming(false); return; }
     if (cancelling || !session || !query.data?.actions.canCancel) return;
     setCancelling(true); setNotice(null);
     try {
@@ -62,9 +70,10 @@ export function OwnerBookingDetailScreen({ bookingId, onBack }: { bookingId: str
         <StatusBadge label={item.presentation.label} tone={tone(item.presentation.tone)} />
         {item.service.name ? <Text accessibilityRole="header" style={{ ...t.typography.sectionTitle, fontSize: desktop ? 24 : 20, lineHeight: desktop ? 30 : 25, color: t.color.textPrimary }}>{item.service.name}</Text> : null}
         <BodyText>{item.presentation.description}</BodyText>
-        {item.state === 'CONFIRMED' && item.bucket !== 'HISTORY' ? <BodyText>{item.cancellation.safeReason ?? 'Отменить запись самостоятельно можно не позднее чем за час до приёма.'}</BodyText> : null}
+        {item.state === 'CONFIRMED' && item.bucket !== 'HISTORY' ? <BodyText>{expired ? 'Срок самостоятельной отмены прошёл. Свяжитесь с клиникой.' : item.cancellation.safeReason ?? 'Отменить запись самостоятельно можно не позднее чем за час до приёма.'}</BodyText> : null}
       </View>
-      {item.actions.canCancel ? <View style={{ width: desktop ? 210 : '100%' }}><Button label="Отменить запись" variant="destructive" disabled={cancelling} onPress={() => setConfirming(true)} /></View> : null}
+      {expired && item.state === 'MANUAL_CONFIRM_PENDING' ? <BodyText>Срок отзыва запроса истёк. Обновите статус записи.</BodyText> : null}
+      {canCancel ? <View style={{ width: desktop ? 210 : '100%' }}><Button label="Отменить запись" variant="destructive" disabled={cancelling} onPress={() => setConfirming(true)} /></View> : null}
     </View>
     {notice === 'stale' ? <InlineBanner tone="warning" title="Запись уже изменилась" body="Мы обновили актуальный статус. Проверьте доступные действия." /> : null}
     {notice === 'network' ? <InlineBanner tone="warning" title="Не удалось отменить запись" body="Ответ не получен. Проверьте статус записи перед повтором." /> : null}
@@ -75,7 +84,7 @@ export function OwnerBookingDetailScreen({ bookingId, onBack }: { bookingId: str
         {item.timeline.map((event, index) => <View key={`${event.occurredAt}-${index}`} style={{ gap: 2, paddingVertical: 4 }}><Text style={{ ...t.typography.label, color: t.color.textPrimary }}>{event.title}</Text><Text style={{ ...t.typography.caption, color: t.color.textSecondary }}>{event.description}</Text></View>)}
       </View> : null}
     </View>
-    <ConfirmationModal visible={confirming} title="Отменить запись?" body="Клиника увидит отмену, а выбранное время снова станет доступно." confirmLabel={cancelling ? 'Отменяем…' : 'Да, отменить'} busy={cancelling} onConfirm={() => { void cancel(); }} onCancel={() => { if (!cancelling) setConfirming(false); }} />
+    <ConfirmationModal visible={confirming && (canCancel || cancelling)} title="Отменить запись?" body="Клиника увидит отмену, а выбранное время снова станет доступно." confirmLabel={cancelling ? 'Отменяем…' : 'Да, отменить'} busy={cancelling} onConfirm={() => { void cancel(); }} onCancel={() => { if (!cancelling) setConfirming(false); }} />
   </ScrollView></OwnerAppFrame>;
 }
 

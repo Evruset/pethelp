@@ -11,6 +11,7 @@ const instant = (value: unknown): value is string => text(value) && Number.isFin
 export type OwnerBookingDetail = Readonly<{
   holdId: string;
   state?: string;
+  serverNow?: string;
   bucket: typeof BUCKETS[number];
   version: number;
   startsAt: string;
@@ -23,7 +24,7 @@ export type OwnerBookingDetail = Readonly<{
   service: { name: string | null; priceAmount: string | null; currency: string | null };
   timeline: { occurredAt: string; title: string; description: string; isCurrent: boolean }[];
   actions: { canCancel: boolean };
-  cancellation: { canCancel: boolean; aggregateVersion: number; safeReason: string | null };
+  cancellation: { cancellationDeadlineAt?: string | null; canCancel: boolean; aggregateVersion: number; safeReason: string | null };
 }>;
 
 export function parseOwnerBookingDetail(value: unknown): OwnerBookingDetail {
@@ -36,6 +37,8 @@ export function parseOwnerBookingDetail(value: unknown): OwnerBookingDetail {
     !(value.service.name === null || text(value.service.name)) || !(value.service.priceAmount === null || text(value.service.priceAmount)) ||
     !(value.service.currency === null || text(value.service.currency)) || !Array.isArray(value.timeline) || !object(value.actions) ||
     typeof value.actions.canCancel !== 'boolean' || !object(value.cancellation) || typeof value.cancellation.canCancel !== 'boolean' ||
+    (value.serverNow !== undefined && !instant(value.serverNow)) ||
+    (value.cancellation.cancellationDeadlineAt != null && !instant(value.cancellation.cancellationDeadlineAt)) ||
     value.actions.canCancel !== value.cancellation.canCancel || !Number.isInteger(value.cancellation.aggregateVersion) ||
     value.cancellation.aggregateVersion !== value.version || !(value.cancellation.safeReason === null || text(value.cancellation.safeReason))) {
     throw new Error('INVALID_OWNER_BOOKING_DETAIL_RESPONSE');

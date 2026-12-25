@@ -115,7 +115,7 @@ export function ClinicAppointmentDetail({ clinicId, locationId, appointmentId }:
                   <Fact label="Дата" value={date(detail.schedule.startsAt)} />
                   <Fact label="Время" value={`${time(detail.schedule.startsAt)}–${time(detail.schedule.endsAt)}`} />
                   <Fact label="Часовой пояс" value={detail.schedule.timezone} />
-                  <Fact label="Источник" value={detail.schedule.sourceLabel} />
+                  <Fact label="Источник окна" value={detail.schedule.sourceLabel} />
                   <Fact label="Услуга" value={detail.service?.displayName ?? 'Не указана'} />
                   <Fact label="Ветеринар" value={detail.veterinarian?.displayName ?? 'Не указан'} />
                   <Fact label="Кабинет или ресурс" value={detail.resource?.displayName ?? 'Не указан'} />
